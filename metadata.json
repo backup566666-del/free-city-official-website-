@@ -1,0 +1,6 @@
+{
+  "name": "Free City Story Hub",
+  "description": "Enter Free City Roleplay. Build your character, discover the city, manage VIP Titans membership, FC top-ups, badges, Discord sync, and chat with FREE CITY AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

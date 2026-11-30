@@ -1,0 +1,1755 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private Free City member profile synced from Google Sign-In.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the member.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google email address of the member.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Display name from Google account.",
+          "maxLength": 120
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Profile picture URL from Google account.",
+          "maxLength": 1000
+        },
+        "aboutMe": {
+          "type": "string",
+          "description": "Optional citizen biography edited by the member.",
+          "maxLength": 400
+        },
+        "bannerTheme": {
+          "type": "string",
+          "description": "Selected profile banner theme preset.",
+          "enum": [
+            "coastal_skyline",
+            "chopper_ops",
+            "penthouse_garage",
+            "vip_vault",
+            "sunset_metro"
+          ]
+        },
+        "role": {
+          "type": "string",
+          "description": "Unified Free City role assigned to the member (defaults to citizen on registration; protected roles locked to designated owner).",
+          "enum": [
+            "citizen",
+            "community_support",
+            "moderator",
+            "senior_moderator",
+            "community_manager",
+            "community_admin",
+            "technical_team",
+            "frontend_developer",
+            "backend_developer",
+            "web_developer",
+            "deputy_administrator",
+            "administrator",
+            "chief_administrator",
+            "founder"
+          ]
+        },
+        "awardedBadges": {
+          "type": "array",
+          "description": "Free City badges awarded to this member (default Citizen on create; staff and special achievement badges managed exclusively by authorized administrators)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "DiscordConnection": {
+      "title": "DiscordConnection",
+      "description": "Linked Discord account summary for a Free City member (written server-side only).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "discordUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "freeCityPlayerId": {
+          "type": "string",
+          "description": "Permanent immutable FC-{DISCORD_USER_ID} identifier generated upon Discord link.",
+          "minLength": 8,
+          "maxLength": 40,
+          "pattern": "^FC-\\d{5,30}$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "globalName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "guildStatus": {
+          "type": "string",
+          "enum": ["unknown", "member", "not_member", "reconnect_required"]
+        },
+        "guildPending": {
+          "type": "boolean"
+        },
+        "roleIds": {
+          "type": "array",
+          "description": "Discord guild role IDs verified for this member."
+        },
+        "roles": {
+          "type": "array",
+          "description": "Human-readable Discord server role names resolved from the bot or guild."
+        },
+        "level": {
+          "type": "number",
+          "description": "Member level retrieved from the Free City bot API."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Member XP retrieved from the Free City bot API."
+        },
+        "messageCount": {
+          "type": "number",
+          "description": "Discord message count retrieved from the Free City bot API."
+        },
+        "vipStatus": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "premiumActive": {
+          "type": "boolean"
+        },
+        "premiumTier": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "premiumExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "aiAccessEnabled": {
+          "type": "boolean"
+        },
+        "aiAccessTier": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "guildJoinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "guildCheckedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "botSyncedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "botSyncStatus": {
+          "type": "string",
+          "enum": ["not_configured", "synced", "not_found", "error"]
+        },
+        "connectedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "discordUserId",
+        "username",
+        "guildStatus",
+        "guildPending",
+        "connectedAt",
+        "updatedAt"
+      ]
+    },
+    "DiscordOAuthState": {
+      "title": "DiscordOAuthState",
+      "description": "Server-only single-use CSRF state hash for Discord OAuth.",
+      "type": "object",
+      "properties": {
+        "stateHash": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "redirectUri": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["stateHash", "userId", "redirectUri", "expiresAt"]
+    },
+    "DiscordOAuthToken": {
+      "title": "DiscordOAuthToken",
+      "description": "Server-only Discord OAuth access and refresh tokens.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "accessToken": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "refreshToken": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "accessToken", "expiresAt"]
+    },
+    "CommunityEvent": {
+      "title": "CommunityEvent",
+      "description": "Free City community event published by admins.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 2000
+        },
+        "startsAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "startsAt",
+        "published",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MemberApplication": {
+      "title": "MemberApplication",
+      "description": "Character/community application submitted by an authenticated member.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "characterName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "discordHandle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "backstory": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "characterName",
+        "discordHandle",
+        "backstory",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted admin lookup record.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "grantedAt"]
+    },
+    "BotMember": {
+      "title": "BotMember",
+      "description": "Server-only Free City Discord bot member progression, roles, Premium, and AI access keyed by Discord user ID.",
+      "type": "object",
+      "properties": {
+        "discordUserId": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 25,
+          "pattern": "^\\d{15,25}$"
+        },
+        "inGuild": {
+          "type": "boolean"
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "globalName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "roles": {
+          "type": "array"
+        },
+        "roleIds": {
+          "type": "array"
+        },
+        "xp": {
+          "type": "number"
+        },
+        "level": {
+          "type": "number"
+        },
+        "messageCount": {
+          "type": "number"
+        },
+        "vipStatus": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "premiumActive": {
+          "type": "boolean"
+        },
+        "premiumTier": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "premiumExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "aiAccessEnabled": {
+          "type": "boolean"
+        },
+        "aiAccessTier": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["discordUserId", "updatedAt"]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Server-managed in-game FC top-up payment transaction verified via Paystack.",
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "discordUserId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "freeCityPlayerId": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^FC-(?:\\d{5,30}|UID-[A-F0-9]{8,24})$"
+        },
+        "inGameAccountId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "receiptId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "packageId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "packageName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "catalogType": {
+          "type": "string",
+          "enum": ["fc_topup", "vip_subscription"]
+        },
+        "vipAction": {
+          "type": "string",
+          "enum": ["subscribe", "renew", "upgrade"]
+        },
+        "fcAmount": {
+          "type": "number"
+        },
+        "amountMinor": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "playerIdentifier": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": [
+            "paystack_google_pay",
+            "paystack_card_bank",
+            "paystack_all",
+            "paystack_ussd_mobile"
+          ]
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["paystack"]
+        },
+        "providerChannel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "successful", "failed", "refunded"]
+        },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": ["pending_verification", "awaiting_game_ledger", "delivered", "not_applicable"]
+        },
+        "orderDeliveryStatus": {
+          "type": "string",
+          "enum": [
+            "Awaiting Payment",
+            "Payment Successful",
+            "Awaiting Delivery",
+            "Processing",
+            "Delivered",
+            "Failed",
+            "Refunded"
+          ]
+        },
+        "deliveryDeadline": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deliveredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "refundedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reference",
+        "userId",
+        "email",
+        "packageId",
+        "fcAmount",
+        "amountMinor",
+        "currency",
+        "playerIdentifier",
+        "paymentMethod",
+        "provider",
+        "status",
+        "deliveryStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentWebhookEvent": {
+      "title": "PaymentWebhookEvent",
+      "description": "Server-only deduplication record for verified Paystack webhook events.",
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "eventType": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "processedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["eventId", "eventType", "reference", "processedAt"]
+    },
+    "VipSubscription": {
+      "title": "VipSubscription",
+      "description": "Server-verified Free City VIP Titans monthly subscription record activated strictly via Paystack Verify API / signed webhooks.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "discordUserId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "playerIdentifier": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tierId": {
+          "type": "string",
+          "enum": ["vip_bronze", "vip_silver", "vip_gold", "vip_private_jet"]
+        },
+        "tierName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tierRank": {
+          "type": "number"
+        },
+        "amountMinor": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "expired"]
+        },
+        "inGameDeliveryStatus": {
+          "type": "string",
+          "enum": ["awaiting_game_ledger", "delivered", "not_applicable"]
+        },
+        "startsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastTransactionReference": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "previousTierId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "tierId",
+        "tierName",
+        "tierRank",
+        "amountMinor",
+        "currency",
+        "status",
+        "inGameDeliveryStatus",
+        "startsAt",
+        "expiresAt",
+        "lastTransactionReference",
+        "updatedAt"
+      ]
+    },
+    "AiSettings": {
+      "title": "AiSettings",
+      "description": "Administrator-managed FREE CITY AI configuration (model, search provider, limits, availability).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "gemini-4-hydrogen",
+            "gemini-3.1-flash-lite",
+            "gemini-4-argon",
+            "gemini-4-carbon"
+          ]
+        },
+        "searchProvider": {
+          "type": "string",
+          "enum": ["none", "tavily", "serper", "google_custom_search", "gemini_google_search"]
+        },
+        "memberHourlyLimit": {
+          "type": "number"
+        },
+        "guestHourlyLimit": {
+          "type": "number"
+        },
+        "maxInputChars": {
+          "type": "number"
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "enabled",
+        "model",
+        "searchProvider",
+        "memberHourlyLimit",
+        "guestHourlyLimit",
+        "maxInputChars",
+        "maintenanceMessage",
+        "updatedAt"
+      ]
+    },
+    "AiUsageMetrics": {
+      "title": "AiUsageMetrics",
+      "description": "Server-recorded basic usage counters for FREE CITY AI assistant requests.",
+      "type": "object",
+      "properties": {
+        "totalRequests": {
+          "type": "number"
+        },
+        "memberRequests": {
+          "type": "number"
+        },
+        "guestRequests": {
+          "type": "number"
+        },
+        "searchRequests": {
+          "type": "number"
+        },
+        "errorCount": {
+          "type": "number"
+        },
+        "lastRequestAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "totalRequests",
+        "memberRequests",
+        "guestRequests",
+        "searchRequests",
+        "errorCount",
+        "updatedAt"
+      ]
+    },
+    "AiSecrets": {
+      "title": "AiSecrets",
+      "description": "Server-only API credential overrides for Gemini and Web Search providers (inaccessible to client SDKs).",
+      "type": "object",
+      "properties": {
+        "geminiApiKey": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "searchApiKey": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "searchEngineId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["updatedAt"]
+    },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Administrator-managed Paystack payment configuration (currency, enabled methods, custom callback URL).",
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "enum": ["NGN", "GHS", "KES", "ZAR", "USD"]
+        },
+        "enabledMethods": {
+          "type": "array"
+        },
+        "callbackUrlOverride": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["currency", "enabledMethods", "updatedAt"]
+    },
+    "PaymentSecrets": {
+      "title": "PaymentSecrets",
+      "description": "Server-only Paystack secret/public keys and merchant ID overrides (inaccessible to client SDKs).",
+      "type": "object",
+      "properties": {
+        "secretKey": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "publicKey": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "paystackMerchantId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "googlePayMerchantId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "googlePayEnvironment": {
+          "type": "string",
+          "enum": ["TEST", "PRODUCTION"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["updatedAt"]
+    },
+    "PlayerIdentity": {
+      "title": "PlayerIdentity",
+      "description": "Free City Player ID record per member: stores deterministic provisional FC-UID-... until Discord links, then permanently locks to FC-{DISCORD_USER_ID}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "discordUserId": {
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^(?:\\d{5,30})?$"
+        },
+        "freeCityPlayerId": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^FC-(?:\\d{5,30}|UID-[A-F0-9]{8,24})$"
+        },
+        "provisionalPlayerId": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^FC-UID-[A-F0-9]{8,24}$"
+        },
+        "discordUsername": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "freeCityPlayerId", "locked", "createdAt", "updatedAt"]
+    },
+    "PaymentReceipt": {
+      "title": "PaymentReceipt",
+      "description": "Official 3-channel (Web/PDF, Email, Discord DM) receipt generated strictly once per Paystack-verified payment.",
+      "type": "object",
+      "properties": {
+        "receiptId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "discordUserId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "discordUsername": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "freeCityPlayerId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "inGameAccountId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "itemPurchased": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "packageId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "catalogType": {
+          "type": "string",
+          "enum": ["fc_topup", "vip_subscription"]
+        },
+        "fcAmount": {
+          "type": "number"
+        },
+        "amountMinor": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "formattedAmount": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentMethod": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentMethodLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "providerChannel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["PENDING", "SUCCESSFUL", "FAILED", "REFUNDED"]
+        },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": [
+            "Awaiting Payment",
+            "Payment Successful",
+            "Awaiting Delivery",
+            "Processing",
+            "Delivered",
+            "Failed",
+            "Refunded"
+          ]
+        },
+        "deliveryNotice": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "issuedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deliveryDeadline": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deliveredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deliveryEvidence": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "emailStatus": {
+          "type": "string",
+          "enum": ["pending", "sent", "pending_config", "failed"]
+        },
+        "emailSentAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "emailError": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "discordDmStatus": {
+          "type": "string",
+          "enum": ["pending", "sent", "dm_disabled", "not_linked", "not_configured", "failed"]
+        },
+        "discordDmSentAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "discordDmError": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "deliveryConfirmationDmStatus": {
+          "type": "string",
+          "enum": ["pending", "sent", "dm_disabled", "not_linked", "not_configured", "failed"]
+        },
+        "deliveryConfirmationDmSentAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "receiptId",
+        "paymentReference",
+        "orderId",
+        "userId",
+        "memberEmail",
+        "inGameAccountId",
+        "itemPurchased",
+        "packageId",
+        "catalogType",
+        "fcAmount",
+        "amountMinor",
+        "currency",
+        "formattedAmount",
+        "paymentMethod",
+        "paymentMethodLabel",
+        "paymentStatus",
+        "deliveryStatus",
+        "deliveryNotice",
+        "issuedAt",
+        "emailStatus",
+        "discordDmStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeliveryOrder": {
+      "title": "DeliveryOrder",
+      "description": "24-hour fulfillment SLA queue item managed exclusively by verified Free City admins.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "receiptId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "discordUserId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "discordUsername": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "freeCityPlayerId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "inGameAccountId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "packageId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "purchasedItems": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "catalogType": {
+          "type": "string",
+          "enum": ["fc_topup", "vip_subscription"]
+        },
+        "fcAmount": {
+          "type": "number"
+        },
+        "amountMinor": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["pending", "successful", "failed", "refunded"]
+        },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": [
+            "Awaiting Payment",
+            "Payment Successful",
+            "Awaiting Delivery",
+            "Processing",
+            "Delivered",
+            "Failed",
+            "Refunded"
+          ]
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deliveryDeadline": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "assignedAdminUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedAdminEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "assignedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deliveredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deliveredByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "deliveredByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "deliveryEvidence": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "adminNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "refundedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "refundReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "failureReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "paymentReference",
+        "userId",
+        "memberEmail",
+        "inGameAccountId",
+        "packageId",
+        "purchasedItems",
+        "catalogType",
+        "fcAmount",
+        "amountMinor",
+        "currency",
+        "paymentStatus",
+        "deliveryStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TopUpAuditLog": {
+      "title": "TopUpAuditLog",
+      "description": "Server-only immutable audit trail for payments, receipt dispatches, and manual delivery confirmations.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "payment_initiated",
+            "payment_verified",
+            "payment_failed",
+            "receipt_email_sent",
+            "receipt_email_failed",
+            "receipt_dm_sent",
+            "receipt_dm_failed",
+            "order_assigned",
+            "order_processing",
+            "order_delivered",
+            "order_failed",
+            "order_refunded",
+            "receipt_resent",
+            "delivery_dm_sent",
+            "delivery_dm_failed"
+          ]
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["system", "member", "admin"]
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "freeCityPlayerId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "discordUserId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "performedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "logId",
+        "action",
+        "actorUid",
+        "actorEmail",
+        "actorRole",
+        "paymentReference",
+        "summary",
+        "performedAt"
+      ]
+    },
+    "CounterRecord": {
+      "title": "CounterRecord",
+      "description": "Server-only atomic monotonic sequence counter for FC-TXN references.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["value", "updatedAt"]
+    },
+    "AdminRoster": {
+      "title": "AdminRoster",
+      "description": "Server-only appointed Free City administrator record with role, status, presence, and granular permission overrides.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "username": { "type": "string", "maxLength": 64 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["founder", "head_administrator", "finance_administrator", "website_moderator"]
+        },
+        "customAllowPermissions": { "type": "array" },
+        "customDenyPermissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended", "revoked"] },
+        "presenceStatus": { "type": "string", "enum": ["online", "busy", "offline"] },
+        "appointedByUid": { "type": "string", "maxLength": 128 },
+        "appointedByEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "appointedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "role",
+        "status",
+        "presenceStatus",
+        "appointedByUid",
+        "appointedAt",
+        "updatedAt"
+      ]
+    },
+    "MemberGovernance": {
+      "title": "MemberGovernance",
+      "description": "Server-managed member governance state separating verified in-game citizens from website members.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 64 },
+        "inGameId": { "type": "string", "maxLength": 64 },
+        "memberCategory": {
+          "type": "string",
+          "enum": ["website_member", "verified_citizen", "vip_supporter", "staff"]
+        },
+        "citizenStatus": {
+          "type": "string",
+          "enum": ["none", "pending", "verified_citizen", "revoked"]
+        },
+        "factionOrDepartment": { "type": "string", "maxLength": 80 },
+        "accountStatus": { "type": "string", "enum": ["active", "restricted", "suspended", "banned"] },
+        "restrictedFeatures": { "type": "array" },
+        "disciplinaryStatus": {
+          "type": "string",
+          "enum": ["clear", "warned", "strike_1", "strike_2", "strike_3", "suspended", "banned"]
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "memberCategory",
+        "citizenStatus",
+        "accountStatus",
+        "disciplinaryStatus",
+        "updatedAt"
+      ]
+    },
+    "DisciplinaryRecord": {
+      "title": "DisciplinaryRecord",
+      "description": "Server-only permanent disciplinary warning, strike, suspension, or ban record.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "actionType": { "type": "string", "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "evidenceOrNotes": { "type": "string", "maxLength": 1000 },
+        "issuingAdminUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "amended", "revoked", "expired"] },
+        "appealStatus": {
+          "type": "string",
+          "enum": ["none", "submitted", "under_review", "approved", "rejected"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recordId",
+        "targetUid",
+        "actionType",
+        "reason",
+        "evidenceOrNotes",
+        "issuingAdminUid",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Server-only website moderation queue item for reported posts, comments, or accounts.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["post", "comment", "account"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "reporterUid": { "type": "string", "maxLength": 128 },
+        "queueStatus": {
+          "type": "string",
+          "enum": ["new", "under_review", "action_taken", "resolved", "appealed"]
+        },
+        "contentRemoved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reportId",
+        "targetType",
+        "targetId",
+        "reason",
+        "reporterUid",
+        "queueStatus",
+        "contentRemoved",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRequest": {
+      "title": "AdminRequest",
+      "description": "Server-only administrative request or member/moderation appeal workflow item.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 140 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "under_review", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "category", "title", "details", "requesterUid", "status", "createdAt", "updatedAt"]
+    },
+    "MemberAdminNote": {
+      "title": "MemberAdminNote",
+      "description": "Server-only internal administrative note attached to a member dossier.",
+      "type": "object",
+      "properties": {
+        "noteId": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["general", "moderation", "finance", "citizenship"] },
+        "content": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noteId", "targetUid", "authorUid", "category", "content", "createdAt"]
+    },
+    "MemberNotification": {
+      "title": "MemberNotification",
+      "description": "Server-written member or administrator notification inbox record.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 600 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "userId", "kind", "title", "message", "read", "createdAt"]
+    },
+    "CommunicationTemplate": {
+      "title": "CommunicationTemplate",
+      "description": "Server-only official transactional email template.",
+      "type": "object",
+      "properties": {
+        "templateId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 140 },
+        "bodyText": { "type": "string", "maxLength": 4000 },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["templateId", "name", "category", "subject", "bodyText", "updatedBy", "updatedAt"]
+    },
+    "CommunicationLog": {
+      "title": "CommunicationLog",
+      "description": "Server-only dispatch log of official emails sent by administrators.",
+      "type": "object",
+      "properties": {
+        "commId": { "type": "string", "maxLength": 128 },
+        "recipientEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "subject": { "type": "string", "maxLength": 140 },
+        "transport": { "type": "string", "enum": ["gmail_api", "resend", "webhook", "unconfigured"] },
+        "status": { "type": "string", "enum": ["sent", "failed", "pending_config"] },
+        "sentByUid": { "type": "string", "maxLength": 128 },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commId", "recipientEmail", "subject", "transport", "status", "sentByUid", "sentAt"]
+    },
+    "EmailSettings": {
+      "title": "EmailSettings",
+      "description": "Server-only non-secret official email sender configuration.",
+      "type": "object",
+      "properties": {
+        "gmailFromEmail": { "type": "string", "maxLength": 254 },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "EmailSecrets": {
+      "title": "EmailSecrets",
+      "description": "Server-only write-only Gmail OAuth2, Resend, and Webhook credentials.",
+      "type": "object",
+      "properties": {
+        "gmailClientId": { "type": "string", "maxLength": 512 },
+        "gmailClientSecret": { "type": "string", "maxLength": 512 },
+        "gmailRefreshToken": { "type": "string", "maxLength": 1024 },
+        "resendApiKey": { "type": "string", "maxLength": 512 },
+        "webhookUrl": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Server-only immutable audit log recording all Administration Control Center actions.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "enum": ["admin_control", "topup_ledger"] },
+        "action": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "result": { "type": "string", "enum": ["success", "denied", "failed"] },
+        "summary": { "type": "string", "maxLength": 300 },
+        "performedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "source", "action", "actorUid", "actorEmail", "actorRole", "result", "summary", "performedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private member profile documents owned by each authenticated user."
+    },
+    "/discordConnections/{userId}": {
+      "schema": { "$ref": "#/entities/DiscordConnection" },
+      "description": "Discord account link summary readable only by the owning member or admin."
+    },
+    "/discordOAuthStates/{stateHash}": {
+      "schema": { "$ref": "#/entities/DiscordOAuthState" },
+      "description": "Server-only single-use CSRF state hashes for Discord OAuth."
+    },
+    "/discordOAuthTokens/{userId}": {
+      "schema": { "$ref": "#/entities/DiscordOAuthToken" },
+      "description": "Server-only Discord OAuth credentials."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CommunityEvent" },
+      "description": "Community events readable by visitors when published and managed by admins."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/MemberApplication" },
+      "description": "Member character/community applications scoped to the submitting member and admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role records checked by security rules."
+    },
+    "/botMembers/{discordUserId}": {
+      "schema": { "$ref": "#/entities/BotMember" },
+      "description": "Server-only Discord bot member stats, roles, XP, Premium, and AI access read by the separate Bot API service."
+    },
+    "/paymentTransactions/{reference}": {
+      "schema": { "$ref": "#/entities/PaymentTransaction" },
+      "description": "Member payment transactions written strictly by the server and readable by the owning member or admin."
+    },
+    "/paymentWebhookEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/PaymentWebhookEvent" },
+      "description": "Server-only webhook deduplication records for preventing duplicate transaction processing."
+    },
+    "/vipSubscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/VipSubscription" },
+      "description": "Verified Free City VIP Titans subscription records written strictly by the server after Paystack verification."
+    },
+    "/aiConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AiSettings" },
+      "description": "Server-managed FREE CITY AI configuration readable only by admins."
+    },
+    "/aiUsage/{bucketId}": {
+      "schema": { "$ref": "#/entities/AiUsageMetrics" },
+      "description": "Server-recorded FREE CITY AI usage counters readable only by admins."
+    },
+    "/aiSecrets/{secretId}": {
+      "schema": { "$ref": "#/entities/AiSecrets" },
+      "description": "Server-only AI and Search API credentials completely inaccessible to client SDKs."
+    },
+    "/paymentConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PaymentSettings" },
+      "description": "Server-managed Paystack payment configuration readable only by admins."
+    },
+    "/paymentSecrets/{secretId}": {
+      "schema": { "$ref": "#/entities/PaymentSecrets" },
+      "description": "Server-only Paystack credentials completely inaccessible to client SDKs."
+    },
+    "/playerIdentities/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerIdentity" },
+      "description": "Permanent immutable Free City Player IDs readable by the owning member or admin and written server-side only."
+    },
+    "/paymentReceipts/{reference}": {
+      "schema": { "$ref": "#/entities/PaymentReceipt" },
+      "description": "Official 3-channel payment receipts readable by the owning member or admin and written server-side only."
+    },
+    "/deliveryOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/DeliveryOrder" },
+      "description": "24-hour delivery queue orders readable by the owning member or admin and updated strictly by verified admins via backend API."
+    },
+    "/topUpAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TopUpAuditLog" },
+      "description": "Server-only immutable audit log trail for top-up transactions, receipts, and admin deliveries."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/CounterRecord" },
+      "description": "Server-only atomic monotonic sequence counters for sequential FC-TXN references."
+    },
+    "/adminRoster/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRoster" },
+      "description": "Server-only appointed Free City administrator accounts, roles, and customized permissions."
+    },
+    "/memberGovernance/{userId}": {
+      "schema": { "$ref": "#/entities/MemberGovernance" },
+      "description": "Server-only member governance state including verified citizen separation and restrictions."
+    },
+    "/disciplinaryRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/DisciplinaryRecord" },
+      "description": "Server-only permanent disciplinary actions, appeals, and multi-channel notification dispatch metadata."
+    },
+    "/moderationReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Server-only website moderation queue reports and content removal resolutions."
+    },
+    "/adminRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AdminRequest" },
+      "description": "Server-only administrative requests and member/moderation appeal records."
+    },
+    "/memberAdminNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/MemberAdminNote" },
+      "description": "Server-only internal administrative dossier notes."
+    },
+    "/memberNotifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/MemberNotification" },
+      "description": "Server-only member and administrator inbox notifications."
+    },
+    "/communicationTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/CommunicationTemplate" },
+      "description": "Server-only official Free City email templates."
+    },
+    "/communicationLogs/{commId}": {
+      "schema": { "$ref": "#/entities/CommunicationLog" },
+      "description": "Server-only official email delivery logs."
+    },
+    "/emailConfig/{configId}": {
+      "schema": { "$ref": "#/entities/EmailSettings" },
+      "description": "Server-only official email non-secret configuration."
+    },
+    "/emailSecrets/{secretId}": {
+      "schema": { "$ref": "#/entities/EmailSecrets" },
+      "description": "Server-only Gmail OAuth2, Resend, and Webhook credentials completely inaccessible to client SDKs."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Server-only immutable audit logs for all Administration Control Center actions."
+    }
+  }
+}

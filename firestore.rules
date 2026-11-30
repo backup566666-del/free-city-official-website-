@@ -1,0 +1,381 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isDesignatedOwner() {
+      return isVerifiedUser()
+        && request.auth.uid == 'dmwcA0f3bcZ7IAGIYgc9rpKmWi72'
+        && request.auth.token.email == 'michalmark496@gmail.com';
+    }
+
+    function isAdmin() {
+      return isDesignatedOwner() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidRole(role) {
+      return role is string && role in [
+        'citizen',
+        'community_support',
+        'moderator',
+        'senior_moderator',
+        'community_manager',
+        'community_admin',
+        'technical_team',
+        'frontend_developer',
+        'backend_developer',
+        'web_developer',
+        'deputy_administrator',
+        'administrator',
+        'chief_administrator',
+        'founder'
+      ];
+    }
+
+    function isProtectedRole(role) {
+      return role in ['founder', 'chief_administrator'];
+    }
+
+    function isValidBannerTheme(theme) {
+      return theme is string && theme in [
+        'coastal_skyline',
+        'chopper_ops',
+        'penthouse_garage',
+        'vip_vault',
+        'sunset_metro'
+      ];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'avatarUrl', 'aboutMe', 'bannerTheme', 'role', 'awardedBadges', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 120))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000))
+        && (!('aboutMe' in data) || (data.aboutMe is string && data.aboutMe.size() <= 400))
+        && (!('bannerTheme' in data) || isValidBannerTheme(data.bannerTheme))
+        && (!('role' in data) || isValidRole(data.role))
+        && (!('awardedBadges' in data) || (data.awardedBadges is list && data.awardedBadges.size() <= 30))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['title', 'description', 'startsAt', 'published', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'description', 'startsAt', 'location', 'published', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 140
+        && data.description is string
+        && data.description.size() >= 5
+        && data.description.size() <= 2000
+        && data.startsAt is string
+        && data.startsAt.size() >= 4
+        && data.startsAt.size() <= 64
+        && (!('location' in data) || (data.location is string && data.location.size() <= 160))
+        && data.published is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll(['userId', 'characterName', 'discordHandle', 'backstory', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'characterName', 'discordHandle', 'backstory', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.characterName is string
+        && data.characterName.size() >= 2
+        && data.characterName.size() <= 80
+        && data.discordHandle is string
+        && data.discordHandle.size() >= 2
+        && data.discordHandle.size() <= 80
+        && data.backstory is string
+        && data.backstory.size() >= 20
+        && data.backstory.size() <= 2000
+        && data.status is string
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Member private profiles (PII isolated to owner or admin; roles/badges locked against self-assignment)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isDesignatedOwner();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && (!('role' in incoming()) || incoming().role == 'citizen')
+        && (!('awardedBadges' in incoming()) || (
+          incoming().awardedBadges.size() == 0 ||
+          (incoming().awardedBadges.size() == 1 && incoming().awardedBadges[0].badgeId == 'citizen')
+        ))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'avatarUrl', 'aboutMe', 'bannerTheme', 'updatedAt']))
+          ||
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'awardedBadges', 'updatedAt'])
+            && (!('role' in incoming()) || !isProtectedRole(incoming().role) || isDesignatedOwner()))
+        );
+      allow delete: if false;
+    }
+
+    // Linked Discord summary: readable by owning member or admin; written server-side only
+    match /discordConnections/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isDesignatedOwner();
+      allow create, update, delete: if false;
+    }
+
+    // Server-only Discord OAuth states and tokens: completely inaccessible to client SDKs
+    match /discordOAuthStates/{stateHash} {
+      allow read, write: if false;
+    }
+
+    match /discordOAuthTokens/{userId} {
+      allow read, write: if false;
+    }
+
+    // Community events: public read for published events only, admin-only writes
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isDesignatedOwner();
+      allow create: if isValidId(eventId)
+        && isAdmin()
+        && isValidEvent(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId)
+        && isAdmin()
+        && isValidEvent(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'startsAt', 'location', 'published', 'updatedAt']);
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    // Member applications: owner-scoped create/read/pending-edit, admin review
+    match /applications/{applicationId} {
+      allow get: if isValidId(applicationId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isDesignatedOwner());
+      allow create: if isValidId(applicationId)
+        && isVerifiedUser()
+        && isValidApplication(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(applicationId)
+        && isVerifiedUser()
+        && isValidApplication(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          ||
+          (existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['characterName', 'discordHandle', 'backstory', 'updatedAt']))
+        );
+      allow delete: if isValidId(applicationId) && isAdmin();
+    }
+
+    // Admin lookup documents: locked against client writes
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isAdmin();
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // Server-only Free City Bot member records: accessed exclusively via Firebase Admin SDK
+    match /botMembers/{discordUserId} {
+      allow read, write: if false;
+    }
+
+    // Payment transactions: readable only by owning member or admin; written exclusively by backend after Paystack verify/webhook
+    match /paymentTransactions/{reference} {
+      allow get: if isValidId(reference) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid ||
+        isDesignatedOwner()
+      );
+      allow create, update, delete: if false;
+    }
+
+    // Server-only webhook deduplication records: completely inaccessible to client SDKs
+    match /paymentWebhookEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    // Verified VIP Titans subscriptions: readable only by owning member or admin; written exclusively by backend after Paystack verification
+    match /vipSubscriptions/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid ||
+        isDesignatedOwner()
+      );
+      allow create, update, delete: if false;
+    }
+
+    // Server-managed AI configuration and usage metrics: readable only by verified admin, written server-side only
+    match /aiConfig/{configId} {
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if isDesignatedOwner();
+      allow create, update, delete: if false;
+    }
+
+    match /aiUsage/{bucketId} {
+      allow get: if isValidId(bucketId) && isAdmin();
+      allow list: if isDesignatedOwner();
+      allow create, update, delete: if false;
+    }
+
+    // Server-only AI and external search API keys: completely inaccessible to client SDKs
+    match /aiSecrets/{secretId} {
+      allow read, write: if false;
+    }
+
+    // Server-managed Paystack payment configuration: readable only by verified admin, written server-side only
+    match /paymentConfig/{configId} {
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if isDesignatedOwner();
+      allow create, update, delete: if false;
+    }
+
+    // Server-only Paystack secret keys and merchant IDs: completely inaccessible to client SDKs
+    match /paymentSecrets/{secretId} {
+      allow read, write: if false;
+    }
+
+    // Permanent immutable Free City Player IDs (FC-{DISCORD_USER_ID}): readable only by owning member or admin; written server-side only
+    match /playerIdentities/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isDesignatedOwner();
+      allow create, update, delete: if false;
+    }
+
+    // Official 3-channel payment receipts: readable only by owning member or admin; written exclusively by backend after Paystack verification
+    match /paymentReceipts/{reference} {
+      allow get: if isValidId(reference) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid ||
+        isDesignatedOwner()
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 24-hour delivery queue orders: readable by owning member or admin; transitions enforced exclusively by verified admins on backend
+    match /deliveryOrders/{orderId} {
+      allow get: if isValidId(orderId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid ||
+        isDesignatedOwner()
+      );
+      allow create, update, delete: if false;
+    }
+
+    // Server-only immutable audit logs and atomic transaction sequence counters: completely inaccessible to client SDKs
+    match /topUpAuditLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /counters/{counterId} {
+      allow read, write: if false;
+    }
+
+    // Server-only Free City Administration Control Center collections (strictly accessed via /api/admin/* with RBAC)
+    match /adminRoster/{userId} {
+      allow read, write: if false;
+    }
+
+    match /memberGovernance/{userId} {
+      allow read, write: if false;
+    }
+
+    match /disciplinaryRecords/{recordId} {
+      allow read, write: if false;
+    }
+
+    match /moderationReports/{reportId} {
+      allow read, write: if false;
+    }
+
+    match /adminRequests/{requestId} {
+      allow read, write: if false;
+    }
+
+    match /memberAdminNotes/{noteId} {
+      allow read, write: if false;
+    }
+
+    match /memberNotifications/{notificationId} {
+      allow read, write: if false;
+    }
+
+    match /communicationTemplates/{templateId} {
+      allow read, write: if false;
+    }
+
+    match /communicationLogs/{commId} {
+      allow read, write: if false;
+    }
+
+    match /emailConfig/{configId} {
+      allow read, write: if false;
+    }
+
+    match /emailSecrets/{secretId} {
+      allow read, write: if false;
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow read, write: if false;
+    }
+  }
+}

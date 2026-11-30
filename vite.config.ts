@@ -1,0 +1,112 @@
+// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
+// or the app will break with duplicate plugins:
+//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
+//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
+//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
+// Never set ssr.external or resolve.external: the Worker has no runtime module resolution, so
+// the build fails. Never add compression (compressPublicAssets, vite-plugin-compression):
+// hosting already compresses at the edge.
+// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
+import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+
+export default defineConfig({
+  vite: {
+    optimizeDeps: {
+      entries: ["src/router.tsx"],
+      holdUntilCrawlEnd: true,
+      include: [
+        "@lovable.dev/cloud-auth-js",
+        "@radix-ui/react-accordion",
+        "@radix-ui/react-alert-dialog",
+        "@radix-ui/react-aspect-ratio",
+        "@radix-ui/react-avatar",
+        "@radix-ui/react-checkbox",
+        "@radix-ui/react-collapsible",
+        "@radix-ui/react-context-menu",
+        "@radix-ui/react-dialog",
+        "@radix-ui/react-dropdown-menu",
+        "@radix-ui/react-hover-card",
+        "@radix-ui/react-label",
+        "@radix-ui/react-menubar",
+        "@radix-ui/react-navigation-menu",
+        "@radix-ui/react-popover",
+        "@radix-ui/react-progress",
+        "@radix-ui/react-radio-group",
+        "@radix-ui/react-scroll-area",
+        "@radix-ui/react-select",
+        "@radix-ui/react-separator",
+        "@radix-ui/react-slider",
+        "@radix-ui/react-slot",
+        "@radix-ui/react-switch",
+        "@radix-ui/react-tabs",
+        "@radix-ui/react-toggle",
+        "@radix-ui/react-toggle-group",
+        "@radix-ui/react-tooltip",
+        "@supabase/supabase-js",
+        "@tanstack/react-query",
+        "@tanstack/react-router > @tanstack/react-store",
+        "class-variance-authority",
+        "clsx",
+        "cmdk",
+        "embla-carousel-react",
+        "firebase/app",
+        "firebase/auth",
+        "firebase/firestore",
+        "input-otp",
+        "lucide-react",
+        "react-day-picker",
+        "react-hook-form",
+        "react-resizable-panels",
+        "recharts",
+        "sonner",
+        "tailwind-merge",
+        "vaul",
+      ],
+    },
+    server: {
+      host: "0.0.0.0",
+      port: 3000,
+      strictPort: true,
+      allowedHosts: true,
+      warmup: {
+        clientFiles: [
+          "./src/router.tsx",
+          "./src/routes/__root.tsx",
+          "./src/routes/index.tsx",
+          "./src/routes/about.tsx",
+          "./src/routes/community.tsx",
+          "./src/routes/events.tsx",
+          "./src/routes/rules.tsx",
+          "./src/routes/login.tsx",
+          "./src/routes/discord.callback.tsx",
+          "./src/routes/_authenticated/route.tsx",
+          "./src/routes/_authenticated/dashboard/route.tsx",
+          "./src/routes/_authenticated/dashboard/index.tsx",
+          "./src/routes/_authenticated/dashboard/profile.tsx",
+          "./src/routes/_authenticated/dashboard/rules.tsx",
+          "./src/routes/_authenticated/dashboard/vip.tsx",
+          "./src/routes/_authenticated/dashboard/applications.tsx",
+          "./src/routes/_authenticated/dashboard/game.tsx",
+          "./src/routes/_authenticated/dashboard/top-up.tsx",
+          "./src/routes/_authenticated/dashboard/cash-top-up.tsx",
+          "./src/routes/_authenticated/dashboard/transactions.tsx",
+          "./src/routes/_authenticated/dashboard/admin-orders.tsx",
+          "./src/routes/_authenticated/dashboard/events.tsx",
+          "./src/routes/_authenticated/dashboard/settings.tsx",
+          "./src/routes/_authenticated/dashboard/support.tsx",
+          "./src/routes/_authenticated/admin/route.tsx",
+          "./src/routes/_authenticated/admin/index.tsx",
+          "./src/components/dashboard/RecentActivityWidget.tsx",
+        ],
+      },
+    },
+  },
+  nitro: {
+    preset: "node-server",
+  },
+  tanstackStart: {
+    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
+    // nitro/vite builds from this
+    server: { entry: "server" },
+  },
+});
