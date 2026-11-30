@@ -75,8 +75,8 @@ const { AdminMemberDossierModal } = await import("@/components/admin/AdminMember
 const { AdminDisciplinarySection } = await import("@/components/admin/AdminDisciplinarySection");
 
 const mockUser = {
-  uid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-  email: "michalmark496@gmail.com",
+  uid: "owner-uid-001",
+  email: "freecity354@gmail.com",
   emailVerified: true,
   getIdToken: vi.fn().mockResolvedValue("mock-token"),
 } as unknown as User;
@@ -168,7 +168,7 @@ describe("Free City Administration Control Center UI", () => {
   it("renders all 13 sections for Founder and hides Finance/Admin/Settings sections for Website Moderator", () => {
     const founderCaller: AdminCallerContext = {
       uid: mockUser.uid,
-      email: "michalmark496@gmail.com",
+      email: "freecity354@gmail.com",
       username: "Founder",
       displayName: "Founder",
       avatarUrl: null,
@@ -237,7 +237,7 @@ describe("Free City Administration Control Center UI", () => {
   it("opens the 9-tab Member Dossier modal and switches across tabs A–I", async () => {
     const founderCaller: AdminCallerContext = {
       uid: mockUser.uid,
-      email: "michalmark496@gmail.com",
+      email: "freecity354@gmail.com",
       username: "Founder",
       displayName: "Founder",
       avatarUrl: null,
@@ -292,7 +292,7 @@ describe("Free City Administration Control Center UI", () => {
   it("requires an explicit confirmation dialog before issuing a disciplinary action", async () => {
     const founderCaller: AdminCallerContext = {
       uid: mockUser.uid,
-      email: "michalmark496@gmail.com",
+      email: "freecity354@gmail.com",
       username: "Founder",
       displayName: "Founder",
       avatarUrl: null,

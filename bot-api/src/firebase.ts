@@ -8,9 +8,9 @@ import {
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import type { BotMemberRecord, MemberStore } from "./types.js";
 
-export const DEFAULT_PROJECT_ID = "noble-leaf-h6gf7";
+export const DEFAULT_PROJECT_ID = "gen-lang-client-0996936501";
 export const DEFAULT_DATABASE_ID =
-  "ai-studio-freecitystoryhub-75daf172-0771-4b13-b98e-6d290b3665fb";
+  "ai-studio-freecityofficial-22368aa9-6f38-41ed-9166-6aaa1378b2ef";
 
 function parseServiceAccount(): ServiceAccount | null {
   const raw = process.env["FIREBASE_SERVICE_ACCOUNT_JSON"]?.trim();

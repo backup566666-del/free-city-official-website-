@@ -17,15 +17,15 @@ export const ALL_ACTIVE_PAYMENT_METHOD_IDS: readonly ActivePaymentMethodId[] = [
 export const PAYSTACK_PORTAL_ORIGINS = [
   {
     label: "AI Studio Development",
-    origin: "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app",
+    origin: "https://ais-dev-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app",
   },
   {
     label: "AI Studio Shared Preview",
-    origin: "https://ais-pre-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app",
+    origin: "https://ais-pre-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app",
   },
   {
     label: "Firebase Hosting",
-    origin: "https://noble-leaf-h6gf7.web.app",
+    origin: "https://gen-lang-client-0996936501.web.app",
   },
 ] as const;
 
@@ -48,7 +48,7 @@ export function buildPaystackCallbackUrls(
 ): PaystackCallbackUrls {
   const base =
     origin?.trim().replace(/\/+$/, "") ||
-    "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app";
+    "https://ais-dev-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app";
   return {
     unifiedCallbackUrl: `${base}${PAYSTACK_CALLBACK_PATH}`,
     topUpCallbackUrl: `${base}${PAYSTACK_TOPUP_CALLBACK_PATH}`,

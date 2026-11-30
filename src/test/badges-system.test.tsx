@@ -79,11 +79,11 @@ vi.mock("@/lib/badges-client", () => ({
 }));
 
 vi.mock("@/lib/firebase-admin.server", () => ({
-  DEFAULT_OWNER_UID: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-  DEFAULT_OWNER_EMAIL: "michalmark496@gmail.com",
+  DEFAULT_OWNER_UID: "",
+  DEFAULT_OWNER_EMAIL: "freecity354@gmail.com",
   getDesignatedOwnerConfig: () => ({
-    ownerUid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-    ownerEmail: "michalmark496@gmail.com",
+    ownerUid: "",
+    ownerEmail: "freecity354@gmail.com",
   }),
   verifyFirebaseIdToken: (...args: unknown[]) => verifyFirebaseIdTokenMock(...args),
   verifyFirebaseIdTokenAllowUnverified: (...args: unknown[]) =>
@@ -213,35 +213,39 @@ describe("Free City Role, Verification, Designated Owner & 27-Badge System", () 
     expect(unverifiedNewUser.awardedBadges.map((b) => b.id)).toEqual(["citizen"]);
   });
 
-  it("identifies the designated owner strictly via BOTH exact UID AND exact verified email", () => {
+  it("identifies the designated owner strictly via verified owner email and pinned UID when configured", () => {
+    const testOwnerUid = DESIGNATED_OWNER_UID || "owner-uid-001";
     expect(
       isDesignatedOwnerIdentity({
-        uid: DESIGNATED_OWNER_UID,
+        uid: testOwnerUid,
         email: DESIGNATED_OWNER_EMAIL,
         emailVerified: true,
       }),
     ).toBe(true);
 
-    // Wrong UID with owner email -> rejected
+    // Wrong UID when owner UID is pinned -> rejected
     expect(
-      isDesignatedOwnerIdentity({
-        uid: "hijacked-other-uid",
-        email: DESIGNATED_OWNER_EMAIL,
-        emailVerified: true,
-      }),
+      isDesignatedOwnerIdentity(
+        {
+          uid: "hijacked-other-uid",
+          email: DESIGNATED_OWNER_EMAIL,
+          emailVerified: true,
+        },
+        { ownerUid: "pinned-owner-uid", ownerEmail: DESIGNATED_OWNER_EMAIL },
+      ),
     ).toBe(false);
 
     // Right UID with unverified email -> rejected
     expect(
       isDesignatedOwnerIdentity({
-        uid: DESIGNATED_OWNER_UID,
+        uid: testOwnerUid,
         email: DESIGNATED_OWNER_EMAIL,
         emailVerified: false,
       }),
     ).toBe(false);
 
     const ownerIdentity = resolveMemberIdentity({
-      uid: DESIGNATED_OWNER_UID,
+      uid: testOwnerUid,
       email: DESIGNATED_OWNER_EMAIL,
       displayName: "Mike",
       emailVerified: true,
@@ -265,7 +269,7 @@ describe("Free City Role, Verification, Designated Owner & 27-Badge System", () 
 
     // If Firebase reports emailVerified: false for owner, Verified Member badge is NOT awarded
     const unverifiedOwner = resolveMemberIdentity({
-      uid: DESIGNATED_OWNER_UID,
+      uid: testOwnerUid,
       email: DESIGNATED_OWNER_EMAIL,
       displayName: "Mike",
       emailVerified: false,
@@ -386,9 +390,10 @@ describe("Free City Role, Verification, Designated Owner & 27-Badge System", () 
 
     view.unmount();
 
-    // 2. Verified designated owner (Mike): green verified check, Founder badges, AdminBadgeManager visible
+    // 2. Verified designated owner (freecity354@gmail.com): green verified check, Founder badges, AdminBadgeManager visible
+    const testOwnerUid = DESIGNATED_OWNER_UID || "owner-uid-001";
     profileRouteUser.user = {
-      uid: DESIGNATED_OWNER_UID,
+      uid: testOwnerUid,
       email: DESIGNATED_OWNER_EMAIL,
       emailVerified: true,
       displayName: "Mike",
@@ -401,7 +406,7 @@ describe("Free City Role, Verification, Designated Owner & 27-Badge System", () 
       isPending: false,
       isError: false,
       data: {
-        uid: DESIGNATED_OWNER_UID,
+        uid: testOwnerUid,
         email: DESIGNATED_OWNER_EMAIL,
         fullName: "Mike",
         role: "founder",
@@ -411,7 +416,7 @@ describe("Free City Role, Verification, Designated Owner & 27-Badge System", () 
     });
     fetchResolvedMemberIdentityMock.mockResolvedValue(
       resolveMemberIdentity({
-        uid: DESIGNATED_OWNER_UID,
+        uid: testOwnerUid,
         email: DESIGNATED_OWNER_EMAIL,
         displayName: "Mike",
         emailVerified: true,
@@ -483,7 +488,7 @@ describe("Free City Role, Verification, Designated Owner & 27-Badge System", () 
       { targetUid: "regular-1", roleId: "chief_administrator" },
     ]) {
       verifyFirebaseIdTokenMock.mockResolvedValueOnce({
-        uid: DESIGNATED_OWNER_UID,
+        uid: DESIGNATED_OWNER_UID || "owner-uid-001",
         email: DESIGNATED_OWNER_EMAIL,
         emailVerified: true,
       });
@@ -503,7 +508,7 @@ describe("Free City Role, Verification, Designated Owner & 27-Badge System", () 
 
     // Authorized admin awarding allowed badge + role succeeds -> 200
     verifyFirebaseIdTokenMock.mockResolvedValueOnce({
-      uid: DESIGNATED_OWNER_UID,
+      uid: DESIGNATED_OWNER_UID || "owner-uid-001",
       email: DESIGNATED_OWNER_EMAIL,
       emailVerified: true,
     });

@@ -21,10 +21,14 @@ function isDesignatedTechnicalOperator(user: {
   } catch {
     // Fall back when partial test mocks omit isServerDesignatedOwner.
   }
+  const expectedUid = (process.env["FREE_CITY_OWNER_UID"] ?? "").trim();
+  const expectedEmail = (process.env["FREE_CITY_OWNER_EMAIL"] ?? "freecity354@gmail.com")
+    .trim()
+    .toLowerCase();
   return (
     user.emailVerified &&
-    user.uid === "dmwcA0f3bcZ7IAGIYgc9rpKmWi72" &&
-    user.email.trim().toLowerCase() === "michalmark496@gmail.com"
+    user.email.trim().toLowerCase() === expectedEmail &&
+    (!expectedUid || user.uid.trim() === expectedUid)
   );
 }
 

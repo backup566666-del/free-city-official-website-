@@ -53,10 +53,11 @@ function SettingsPage() {
   }
 
   async function handleLogout() {
+    if (signingOut) return;
     setSigningOut(true);
     await queryClient.cancelQueries();
-    queryClient.clear();
     await signOut(auth);
+    queryClient.removeQueries();
     navigate({ to: "/login", replace: true });
   }
 

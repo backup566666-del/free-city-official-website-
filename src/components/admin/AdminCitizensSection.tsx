@@ -1,13 +1,31 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User } from "firebase/auth";
-import { CheckCircle2, Eye, Search, ShieldCheck, UserCheck, XCircle } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  Building2,
+  CheckCircle2,
+  Eye,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { hasAdminPermission, type AdminCallerContext } from "@/lib/admin";
-import { fetchCitizensAndApplications, reviewCitizenApplicationClient } from "@/lib/admin-client";
+import {
+  deleteAdminFactionClient,
+  fetchAdminFactionsClient,
+  fetchCitizensAndApplications,
+  reviewCitizenApplicationClient,
+  saveAdminFactionClient,
+} from "@/lib/admin-client";
 import { formatFirestoreDate, type MemberApplicationDoc } from "@/lib/firebase";
+import type { FactionRecord } from "@/lib/project-team";
 import { AdminMemberDossierModal } from "./AdminMemberDossierModal";
 
 export function AdminCitizensSection({ user, caller }: { user: User; caller: AdminCallerContext }) {
@@ -25,6 +43,76 @@ export function AdminCitizensSection({ user, caller }: { user: User; caller: Adm
     queryKey: ["admin-citizens", user.uid],
     queryFn: () => fetchCitizensAndApplications(user),
   });
+
+  const factionsQuery = useQuery({
+    queryKey: ["admin-factions", user.uid],
+    queryFn: () => fetchAdminFactionsClient(user),
+  });
+
+  const [factionName, setFactionName] = useState("");
+  const [factionCode, setFactionCode] = useState("");
+  const [factionType, setFactionType] = useState<FactionRecord["type"]>("civilian");
+  const [factionLeader, setFactionLeader] = useState("");
+  const [factionDesc, setFactionDesc] = useState("");
+  const [savingFaction, setSavingFaction] = useState(false);
+
+  async function handleSaveFaction(e: FormEvent) {
+    e.preventDefault();
+    if (!factionName.trim() || !factionCode.trim()) return;
+    setSavingFaction(true);
+    try {
+      await saveAdminFactionClient(user, {
+        name: factionName.trim(),
+        code: factionCode.trim().toUpperCase(),
+        type: factionType,
+        leaderName: factionLeader.trim() || "Unassigned",
+        recruiting: true,
+        status: "active",
+        description: factionDesc.trim(),
+      });
+      toast.success(`Faction "${factionName.trim()}" saved.`);
+      setFactionName("");
+      setFactionCode("");
+      setFactionLeader("");
+      setFactionDesc("");
+      await queryClient.invalidateQueries({ queryKey: ["admin-factions", user.uid] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save faction.");
+    } finally {
+      setSavingFaction(false);
+    }
+  }
+
+  async function handleToggleFactionStatus(f: FactionRecord) {
+    try {
+      const nextStatus = f.status === "active" ? "frozen" : "active";
+      await saveAdminFactionClient(user, {
+        factionId: f.factionId,
+        name: f.name,
+        code: f.code,
+        type: f.type,
+        leaderName: f.leaderName,
+        recruiting: nextStatus === "active",
+        status: nextStatus,
+        description: f.description,
+        memberCount: f.memberCount,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin-factions", user.uid] });
+      toast.success(`Updated ${f.name} to ${nextStatus}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update faction.");
+    }
+  }
+
+  async function handleDeleteFaction(factionId: string) {
+    try {
+      await deleteAdminFactionClient(user, factionId);
+      await queryClient.invalidateQueries({ queryKey: ["admin-factions", user.uid] });
+      toast.success("Faction removed.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete faction.");
+    }
+  }
 
   const citizens = useMemo(() => citizensQuery.data?.citizens ?? [], [citizensQuery.data]);
   const applications = citizensQuery.data?.applications ?? [];
@@ -308,6 +396,123 @@ export function AdminCitizensSection({ user, caller }: { user: User; caller: Adm
                 </div>
               );
             })
+          )}
+        </div>
+      </div>
+
+      {/* Faction Management */}
+      <div className="glass-obsidian space-y-4 rounded-2xl border border-white/12 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-2xl font-black uppercase tracking-wide">
+              <Building2 className="h-5 w-5 text-electric" /> Faction &amp; Department Management
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Manage official Free City factions, leadership assignments, and recruitment status.
+            </p>
+          </div>
+        </div>
+
+        {canManageCitizens && (
+          <form
+            onSubmit={handleSaveFaction}
+            className="grid gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <Input
+              placeholder="Faction Name (e.g. LSPD)"
+              value={factionName}
+              onChange={(e) => setFactionName(e.target.value)}
+              required
+            />
+            <Input
+              placeholder="Code (e.g. PD)"
+              value={factionCode}
+              onChange={(e) => setFactionCode(e.target.value.toUpperCase())}
+              required
+            />
+            <select
+              aria-label="Faction category"
+              value={factionType}
+              onChange={(e) => setFactionType(e.target.value as FactionRecord["type"])}
+              className="h-10 rounded-md border border-input bg-background px-3 text-xs text-foreground"
+            >
+              <option value="government">Government</option>
+              <option value="law_enforcement">Law Enforcement</option>
+              <option value="medical">Medical / EMS</option>
+              <option value="civilian">Civilian Organization</option>
+              <option value="enterprise">Enterprise / Business</option>
+              <option value="syndicate">Syndicate</option>
+            </select>
+            <Input
+              placeholder="Leader Name / Handle"
+              value={factionLeader}
+              onChange={(e) => setFactionLeader(e.target.value)}
+            />
+            <Textarea
+              placeholder="Faction charter or overview..."
+              value={factionDesc}
+              onChange={(e) => setFactionDesc(e.target.value)}
+              rows={2}
+              className="sm:col-span-2 lg:col-span-3"
+            />
+            <Button type="submit" variant="gold" disabled={savingFaction} className="self-end">
+              <Plus className="h-4 w-4" /> {savingFaction ? "Saving…" : "Save Faction"}
+            </Button>
+          </form>
+        )}
+
+        <div className="space-y-2.5">
+          {(factionsQuery.data ?? []).length === 0 ? (
+            <p className="text-xs text-muted-foreground">No factions registered yet.</p>
+          ) : (
+            (factionsQuery.data ?? []).map((f) => (
+              <div
+                key={f.factionId}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-gold">[{f.code}]</span>
+                    <span className="font-semibold text-foreground">{f.name}</span>
+                    <span className="font-mono uppercase text-zinc-400">
+                      {f.type.replace("_", " ")}
+                    </span>
+                    <span
+                      className={
+                        f.status === "active"
+                          ? "font-mono uppercase text-emerald-400"
+                          : "font-mono uppercase text-amber-300"
+                      }
+                    >
+                      {f.status}
+                    </span>
+                  </div>
+                  <p className="text-zinc-400">
+                    Leader: {f.leaderName} · {f.description || "No description"}
+                  </p>
+                </div>
+                {canManageCitizens && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="glass"
+                      size="sm"
+                      onClick={() => void handleToggleFactionStatus(f)}
+                    >
+                      {f.status === "active" ? "Freeze" : "Activate"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => void handleDeleteFaction(f.factionId)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))
           )}
         </div>
       </div>

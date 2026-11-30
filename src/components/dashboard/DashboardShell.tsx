@@ -156,13 +156,15 @@ function PortalSearchPopover() {
 function NotificationsPopover({
   userId,
   emailVerified,
+  disabled = false,
 }: {
   userId: string;
   emailVerified: boolean;
+  disabled?: boolean;
 }) {
   const applicationsQuery = useQuery({
     queryKey: ["applications", userId],
-    enabled: emailVerified,
+    enabled: !disabled && emailVerified,
     queryFn: () => fetchMemberApplications(userId),
   });
   const eventsQuery = useQuery({
@@ -251,7 +253,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
 
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", user.uid],
-    enabled: user.emailVerified === true,
+    enabled: !signingOut && user.emailVerified === true,
     queryFn: () => fetchDiscordConnection(user.uid),
   });
 
@@ -283,8 +285,8 @@ export function DashboardShell({ user, children }: { user: User; children: React
     setSigningOut(true);
     setDrawerOpen(false);
     await queryClient.cancelQueries();
-    queryClient.clear();
     await signOut(auth);
+    queryClient.removeQueries();
     navigate({ to: "/login", replace: true });
   }
 
@@ -490,7 +492,11 @@ export function DashboardShell({ user, children }: { user: User; children: React
             >
               <DiscordIcon className="h-4 w-4" />
             </a>
-            <NotificationsPopover userId={user.uid} emailVerified={user.emailVerified === true} />
+            <NotificationsPopover
+              userId={user.uid}
+              emailVerified={user.emailVerified === true}
+              disabled={signingOut}
+            />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -562,7 +568,13 @@ export function DashboardShell({ user, children }: { user: User; children: React
 
         {/* Main Viewport */}
         <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 md:px-8 md:py-8">
-          {children}
+          {signingOut ? (
+            <div className="glass-obsidian rounded-3xl border border-white/12 p-8 text-center text-sm text-muted-foreground">
+              Signing out of Free City…
+            </div>
+          ) : (
+            children
+          )}
         </div>
       </div>
     </div>

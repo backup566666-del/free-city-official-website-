@@ -65,6 +65,7 @@ import {
 } from "./receipts.server";
 import { resolvePaymentPlayerId, type PlayerIdentityRecord } from "./topup-system";
 import type { VipSubscriptionDoc } from "./vip";
+import { resolveServerRbacContext } from "./rbac.server";
 
 const COLLECTION_ADMIN_ROSTER = "adminRoster";
 const COLLECTION_MEMBER_GOVERNANCE = "memberGovernance";
@@ -423,6 +424,31 @@ export async function resolveServerAdminContext(
       appointedAt: typeof profileDoc?.createdAt === "string" ? profileDoc.createdAt : null,
       lastLoginAt: null,
     };
+  }
+
+  // Fallback & bridge to Central RBAC role assignments (e.g. custom Administrator roles)
+  const rbacCtx = await resolveServerRbacContext(user).catch(() => null);
+  if (rbacCtx && rbacCtx.assignmentStatus === "active" && rbacCtx.adminDashboardAllowed) {
+    const permissions = rbacCtx.effectiveAdminPermissions;
+    if (permissions.length > 0) {
+      return {
+        uid: user.uid,
+        email: user.email,
+        username,
+        displayName,
+        avatarUrl,
+        isDesignatedOwner: false,
+        isAuthorizedAdmin: true,
+        role: "head_administrator",
+        roleLabel: rbacCtx.roleNames.join(", ") || ADMIN_ROLE_LABELS.head_administrator,
+        status: "active",
+        presenceStatus: "online",
+        permissions,
+        visibleSections: getVisibleAdminSections(permissions).map((s) => s.id),
+        appointedAt: typeof profileDoc?.createdAt === "string" ? profileDoc.createdAt : null,
+        lastLoginAt: null,
+      };
+    }
   }
 
   return null;

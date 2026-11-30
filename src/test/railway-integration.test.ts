@@ -166,7 +166,7 @@ describe("Discord & Free City Railway Bot API contract", () => {
   it("serves lightweight HTML on /discord/callback and /discord/callback/ with XSS-safe JSON", async () => {
     const res = await handleIntegrationApiRequest(
       new Request(
-        "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback/?code=abc&state=%3C%2Fscript%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+        "https://ais-dev-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app/discord/callback/?code=abc&state=%3C%2Fscript%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E",
       ),
     );
     expect(res).not.toBeNull();
@@ -180,7 +180,7 @@ describe("Discord & Free City Railway Bot API contract", () => {
 
     const fallthrough = await handleIntegrationApiRequest(
       new Request(
-        "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+        "https://ais-dev-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app/discord/callback",
       ),
     );
     expect(fallthrough).toBeNull();
@@ -190,14 +190,14 @@ describe("Discord & Free City Railway Bot API contract", () => {
     process.env["DISCORD_CLIENT_SECRET"] = "test-discord-secret";
     const signed = createSignedOAuthState(
       "user_123",
-      "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+      "https://ais-dev-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app/discord/callback",
       "test-discord-secret",
     );
 
     const valid = await consumeOAuthState(signed, "user_123");
     expect(valid?.userId).toBe("user_123");
     expect(valid?.redirectUri).toBe(
-      "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+      "https://ais-dev-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app/discord/callback",
     );
 
     expect(await consumeOAuthState(signed, "other_user")).toBeNull();
@@ -207,7 +207,7 @@ describe("Discord & Free City Railway Bot API contract", () => {
   it("returns 401 JSON when calling protected integration endpoints without a Firebase token", async () => {
     const res = await handleIntegrationApiRequest(
       new Request(
-        "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/api/integration/status",
+        "https://ais-dev-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app/api/integration/status",
       ),
     );
     expect(res?.status).toBe(401);

@@ -18,8 +18,8 @@ const isFirestoreAdminConfiguredMock = vi.fn().mockResolvedValue(true);
 const getFirestoreAdminStatusMock = vi.fn().mockResolvedValue({
   configured: true,
   credentialSource: "service_account_json",
-  projectId: "noble-leaf-h6gf7",
-  databaseId: "ai-studio-freecitystoryhub-75daf172-0771-4b13-b98e-6d290b3665fb",
+  projectId: "gen-lang-client-0996936501",
+  databaseId: "ai-studio-freecityofficial-22368aa9-6f38-41ed-9166-6aaa1378b2ef",
 });
 const firestoreListDocsWithUserTokenMock = vi.fn().mockResolvedValue([]);
 
@@ -122,8 +122,8 @@ describe("Auth bootstrap, Admin UID visibility & Paystack env alias resolution",
     getFirestoreAdminStatusMock.mockResolvedValue({
       configured: true,
       credentialSource: "service_account_json",
-      projectId: "noble-leaf-h6gf7",
-      databaseId: "ai-studio-freecitystoryhub-75daf172-0771-4b13-b98e-6d290b3665fb",
+      projectId: "gen-lang-client-0996936501",
+      databaseId: "ai-studio-freecityofficial-22368aa9-6f38-41ed-9166-6aaa1378b2ef",
     });
     firestoreListDocsWithUserTokenMock.mockResolvedValue([]);
     verifyAllowUnverifiedMock.mockReset();
@@ -233,8 +233,8 @@ describe("Auth bootstrap, Admin UID visibility & Paystack env alias resolution",
     });
 
     const ownerCaller = {
-      uid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-      email: "michalmark496@gmail.com",
+      uid: "owner-uid-001",
+      email: "freecity354@gmail.com",
       emailVerified: true,
     };
 
@@ -250,8 +250,8 @@ describe("Auth bootstrap, Admin UID visibility & Paystack env alias resolution",
     getFirestoreAdminStatusMock.mockResolvedValue({
       configured: false,
       credentialSource: "none",
-      projectId: "noble-leaf-h6gf7",
-      databaseId: "ai-studio-freecitystoryhub-75daf172-0771-4b13-b98e-6d290b3665fb",
+      projectId: "gen-lang-client-0996936501",
+      databaseId: "ai-studio-freecityofficial-22368aa9-6f38-41ed-9166-6aaa1378b2ef",
     });
     firestoreListDocsWithUserTokenMock.mockImplementation(async (col: string) => {
       if (col === "users") {

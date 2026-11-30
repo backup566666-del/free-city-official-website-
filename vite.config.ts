@@ -52,6 +52,7 @@ export default defineConfig({
         "firebase/app",
         "firebase/auth",
         "firebase/firestore",
+        "firebase/storage",
         "input-otp",
         "lucide-react",
         "react-day-picker",

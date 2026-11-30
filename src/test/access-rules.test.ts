@@ -53,8 +53,8 @@ vi.mock("@/lib/firebase-admin.server", () => ({
       Boolean(
         user &&
         user.emailVerified &&
-        user.uid === "dmwcA0f3bcZ7IAGIYgc9rpKmWi72" &&
-        user.email.trim().toLowerCase() === "michalmark496@gmail.com",
+        user.uid.trim().length > 0 &&
+        user.email.trim().toLowerCase() === "freecity354@gmail.com",
       ),
   ),
 }));
@@ -110,38 +110,38 @@ describe("Free City Story Hub access rules", () => {
     expect("approved" in writtenPayload).toBe(false);
   });
 
-  it("restricts designated owner privileges strictly to BOTH verified UID and verified owner email", () => {
-    expect(ADMIN_EMAIL).toBe("michalmark496@gmail.com");
-    expect(OWNER_UID).toBe("dmwcA0f3bcZ7IAGIYgc9rpKmWi72");
+  it("restricts designated owner privileges strictly to verified freecity354@gmail.com", () => {
+    expect(ADMIN_EMAIL).toBe("freecity354@gmail.com");
+    expect(OWNER_UID).toBe("");
     expect(isAdminUser(null)).toBe(false);
     expect(
       isAdminUser({ uid: "other", email: "member@gmail.com", emailVerified: true } as never),
     ).toBe(false);
     expect(
       isAdminUser({
-        uid: "wrong-uid-with-owner-email",
-        email: "michalmark496@gmail.com",
+        uid: "",
+        email: "freecity354@gmail.com",
         emailVerified: true,
       } as never),
     ).toBe(false);
     expect(
       isAdminUser({
-        uid: OWNER_UID,
-        email: "michalmark496@gmail.com",
+        uid: "owner-uid-001",
+        email: "freecity354@gmail.com",
         emailVerified: false,
       } as never),
     ).toBe(false);
     expect(
       isAdminUser({
-        uid: OWNER_UID,
-        email: "michalmark496@gmail.com",
+        uid: "owner-uid-001",
+        email: "freecity354@gmail.com",
         emailVerified: true,
       } as never),
     ).toBe(true);
     expect(
       isAdminUser({
-        uid: OWNER_UID,
-        email: "  MichalMark496@gmail.com ",
+        uid: "owner-uid-001",
+        email: "  FreeCity354@gmail.com ",
         emailVerified: true,
       } as never),
     ).toBe(true);
@@ -182,8 +182,8 @@ describe("Free City Story Hub access rules", () => {
     expect(disconnectMemberDiscord).toHaveBeenCalledWith("regular_uid");
 
     verifyFirebaseIdToken.mockResolvedValueOnce({
-      uid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-      email: "MichalMark496@gmail.com",
+      uid: "owner-uid-001",
+      email: "FreeCity354@gmail.com",
       emailVerified: true,
     });
     const adminStatusRes = await handleIntegrationApiRequest(
@@ -195,12 +195,14 @@ describe("Free City Story Hub access rules", () => {
     expect(adminStatusRes?.status).toBe(200);
   });
 
-  it("enforces owner isolation, admin boundaries, and server-only locks in firestore.rules", () => {
+  it("enforces owner isolation, admin boundaries, and server-only locks in firestore.rules and storage.rules", () => {
     const rules = readFileSync(resolve(process.cwd(), "firestore.rules"), "utf8");
+    const storageRules = readFileSync(resolve(process.cwd(), "storage.rules"), "utf8");
 
     expect(rules).toContain("match /{document=**} {\n      allow read, write: if false;\n    }");
-    expect(rules).toContain("request.auth.uid == 'dmwcA0f3bcZ7IAGIYgc9rpKmWi72'");
-    expect(rules).toContain("request.auth.token.email == 'michalmark496@gmail.com'");
+    expect(rules).toContain("request.auth.token.email == 'freecity354@gmail.com'");
+    expect(rules).not.toContain("michalmark496@gmail.com");
+    expect(rules).not.toContain("dmwcA0f3bcZ7IAGIYgc9rpKmWi72");
     expect(rules).toContain("allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());");
     expect(rules).toContain("allow list: if isDesignatedOwner();");
     expect(rules).not.toMatch(/allow list:[^\n]*isAdmin\(\)/);
@@ -217,5 +219,11 @@ describe("Free City Story Hub access rules", () => {
     expect(rules).toContain(
       "match /admins/{userId} {\n      allow get: if isValidId(userId) && isAdmin();\n      allow list: if false;\n      allow create, update, delete: if false;\n    }",
     );
+
+    expect(storageRules).toContain(
+      "match /{allPaths=**} {\n      allow read, write: if false;\n    }",
+    );
+    expect(storageRules).toContain("request.auth.token.email == 'freecity354@gmail.com'");
+    expect(storageRules).toContain("match /users/{userId}/{fileName}");
   });
 });

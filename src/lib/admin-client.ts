@@ -662,3 +662,118 @@ export async function fetchAdminIntegrationStatusClient(
     { method: "GET" },
   );
 }
+
+export async function fetchAdminFactionsClient(user: User) {
+  const res = await adminAuthedRequest<{
+    ok: true;
+    factions: Array<import("./project-team").FactionRecord>;
+  }>(user, "/api/admin/factions", { method: "GET" });
+  return res.factions;
+}
+
+export async function saveAdminFactionClient(
+  user: User,
+  payload: {
+    factionId?: string;
+    name: string;
+    code: string;
+    type: import("./project-team").FactionRecord["type"];
+    leaderName: string;
+    recruiting: boolean;
+    status: "active" | "frozen" | "archived";
+    description: string;
+    memberCount?: number;
+  },
+) {
+  const res = await adminAuthedRequest<{
+    ok: true;
+    faction: import("./project-team").FactionRecord;
+  }>(user, "/api/admin/factions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return res.faction;
+}
+
+export async function deleteAdminFactionClient(user: User, factionId: string) {
+  return adminAuthedRequest(user, `/api/admin/factions/${encodeURIComponent(factionId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchAdminAnnouncementsClient(user: User) {
+  const res = await adminAuthedRequest<{
+    ok: true;
+    announcements: Array<import("./project-team").WebsiteAnnouncement>;
+  }>(user, "/api/admin/announcements", { method: "GET" });
+  return res.announcements;
+}
+
+export async function saveAdminAnnouncementClient(
+  user: User,
+  payload: {
+    announcementId?: string;
+    tag: string;
+    title: string;
+    content: string;
+    published: boolean;
+    pinned: boolean;
+    audience?: "public" | "citizens" | "all";
+  },
+) {
+  const res = await adminAuthedRequest<{
+    ok: true;
+    announcement: import("./project-team").WebsiteAnnouncement;
+  }>(user, "/api/admin/announcements", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return res.announcement;
+}
+
+export async function deleteAdminAnnouncementClient(user: User, announcementId: string) {
+  return adminAuthedRequest(
+    user,
+    `/api/admin/announcements/${encodeURIComponent(announcementId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function fetchAdminEventsClient(user: User) {
+  const res = await adminAuthedRequest<{
+    ok: true;
+    events: Array<{
+      id: string;
+      title: string;
+      startsAt: string;
+      location?: string;
+      description: string;
+      published: boolean;
+      createdAt: string;
+    }>;
+  }>(user, "/api/admin/events", { method: "GET" });
+  return res.events;
+}
+
+export async function saveAdminEventClient(
+  user: User,
+  payload: {
+    eventId?: string;
+    title: string;
+    startsAt: string;
+    location?: string;
+    description: string;
+    published: boolean;
+  },
+) {
+  return adminAuthedRequest(user, "/api/admin/events", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAdminEventClient(user: User, eventId: string) {
+  return adminAuthedRequest(user, `/api/admin/events/${encodeURIComponent(eventId)}`, {
+    method: "DELETE",
+  });
+}

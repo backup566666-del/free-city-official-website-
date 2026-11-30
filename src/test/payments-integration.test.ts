@@ -674,8 +674,8 @@ describe("Paystack + Google Pay Free City RP Top-Up integration", () => {
     expect(forbiddenRes?.status).toBe(403);
 
     verifyFirebaseIdTokenMock.mockResolvedValue({
-      uid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-      email: "michalmark496@gmail.com",
+      uid: "owner-uid-001",
+      email: "freecity354@gmail.com",
       emailVerified: true,
     });
     isServerAuthorizedAdminMock.mockResolvedValue(true);

@@ -565,8 +565,8 @@ describe("Free City Discord-linked Player ID, Top-Up Receipts, 24h Delivery Queu
         new Response(JSON.stringify({ ok: true, status: "sent" }), { status: 200 }),
       );
     const adminUser = {
-      uid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-      email: "michalmark496@gmail.com",
+      uid: "owner-uid-001",
+      email: "freecity354@gmail.com",
       emailVerified: true,
     };
 

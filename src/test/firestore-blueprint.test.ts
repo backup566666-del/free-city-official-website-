@@ -88,21 +88,42 @@ describe("Firebase blueprint & Firestore validation", () => {
       "/emailConfig/{configId}",
       "/emailSecrets/{secretId}",
       "/adminAuditLogs/{logId}",
+      "/rbacRoles/{roleId}",
+      "/rbacCustomPermissions/{permissionId}",
+      "/rbacAssignments/{userId}",
+      "/rbacAuditLogs/{logId}",
+      "/platformSettings/{configId}",
+      "/platformSecrets/{secretId}",
+      "/bankWithdrawals/{withdrawalId}",
+      "/bankLedgerEntries/{entryId}",
+      "/websiteConfig/{configId}",
+      "/websiteAnnouncements/{announcementId}",
+      "/projectRoadmapItems/{itemId}",
+      "/projectTasks/{taskId}",
+      "/projectBugReports/{bugId}",
+      "/projectFeatureRequests/{featureId}",
+      "/projectReleases/{releaseId}",
+      "/projectAnnouncements/{announcementId}",
+      "/projectDocuments/{docId}",
+      "/storeProducts/{productId}",
+      "/gameOpsConfig/{configId}",
+      "/gameUpdates/{updateId}",
+      "/securityAlerts/{alertId}",
+      "/factions/{factionId}",
     ]);
   });
 
-  it("recognizes verified designated owner only when BOTH uid and email match and emailVerified is true", () => {
+  it("recognizes verified designated owner only when emailVerified is true and email matches ADMIN_EMAIL", () => {
+    const activeUid = OWNER_UID || "owner-uid-001";
     expect(isAdminUser(null)).toBe(false);
-    expect(isAdminUser({ uid: OWNER_UID, email: ADMIN_EMAIL, emailVerified: false } as never)).toBe(
+    expect(isAdminUser({ uid: activeUid, email: ADMIN_EMAIL, emailVerified: false } as never)).toBe(
       false,
     );
+    expect(isAdminUser({ uid: "", email: ADMIN_EMAIL, emailVerified: true } as never)).toBe(false);
     expect(
-      isAdminUser({ uid: "wrong-uid", email: ADMIN_EMAIL, emailVerified: true } as never),
+      isAdminUser({ uid: activeUid, email: "other@example.com", emailVerified: true } as never),
     ).toBe(false);
-    expect(
-      isAdminUser({ uid: OWNER_UID, email: "other@example.com", emailVerified: true } as never),
-    ).toBe(false);
-    expect(isAdminUser({ uid: OWNER_UID, email: ADMIN_EMAIL, emailVerified: true } as never)).toBe(
+    expect(isAdminUser({ uid: activeUid, email: ADMIN_EMAIL, emailVerified: true } as never)).toBe(
       true,
     );
   });
@@ -223,5 +244,18 @@ describe("Firebase blueprint & Firestore validation", () => {
       '"operationType":"get","path":"discordConnections/uid_other"',
     );
     errSpy.mockRestore();
+  });
+
+  it("returns null / [] gracefully without hitting Firestore when auth.currentUser is null (e.g. sign-out race)", async () => {
+    const fb = await import("@/lib/firebase");
+    const mutableAuth = fb.auth as unknown as { currentUser: unknown };
+    const saved = mutableAuth.currentUser;
+    mutableAuth.currentUser = null;
+    try {
+      await expect(fetchDiscordConnection("LlqebhlK1GQatb3PEr9ZUm0RZ6H2")).resolves.toBeNull();
+      await expect(fb.fetchMemberApplications("LlqebhlK1GQatb3PEr9ZUm0RZ6H2")).resolves.toEqual([]);
+    } finally {
+      mutableAuth.currentUser = saved;
+    }
   });
 });

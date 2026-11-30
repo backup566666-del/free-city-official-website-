@@ -56,6 +56,27 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
+export async function getFirebaseStorage() {
+  const { getStorage } = await import("firebase/storage");
+  return getStorage(app);
+}
+
+export async function uploadMemberStorageFile(params: {
+  uid: string;
+  file: File;
+  folder?: "avatars" | "documents";
+}): Promise<string> {
+  const { getDownloadURL, ref, uploadBytes } = await import("firebase/storage");
+  const storage = await getFirebaseStorage();
+  const safeName = params.file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "upload";
+  const prefix = params.folder === "documents" ? "doc" : "avatar";
+  const storageRef = ref(storage, `users/${params.uid}/${prefix}_${Date.now()}_${safeName}`);
+  await uploadBytes(storageRef, params.file, {
+    contentType: params.file.type || "application/octet-stream",
+  });
+  return await getDownloadURL(storageRef);
+}
+
 export enum OperationType {
   CREATE = "create",
   UPDATE = "update",
@@ -187,6 +208,7 @@ async function restGetDoc<T extends Record<string, unknown>>(
   const res = await fetch(url, { headers });
   if (res.status === 404) return null;
   if (res.status === 403) {
+    if (!auth?.currentUser) return null;
     handleFirestoreError(
       new Error("Missing or insufficient permissions."),
       OperationType.GET,
@@ -229,6 +251,7 @@ async function restRunQuery<T extends Record<string, unknown>>(
     }),
   });
   if (res.status === 403) {
+    if (!auth?.currentUser) return [];
     handleFirestoreError(
       new Error("Missing or insufficient permissions."),
       OperationType.LIST,
@@ -259,6 +282,7 @@ async function restListDocs<T extends Record<string, unknown>>(
   const res = await fetch(url, { headers });
   if (res.status === 404) return [];
   if (res.status === 403) {
+    if (!auth?.currentUser) return [];
     handleFirestoreError(
       new Error("Missing or insufficient permissions."),
       OperationType.LIST,
@@ -411,15 +435,32 @@ export type PaymentTransactionDoc = {
   verifiedAt?: Timestamp | string;
 };
 
-export const OWNER_UID = "dmwcA0f3bcZ7IAGIYgc9rpKmWi72";
-export const ADMIN_EMAIL = "michalmark496@gmail.com";
+const envOwnerUid = (
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.[
+    "VITE_FREE_CITY_OWNER_UID"
+  ] ?? ""
+).trim();
+const envOwnerEmail = (
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.[
+    "VITE_FREE_CITY_OWNER_EMAIL"
+  ] ?? ""
+)
+  .trim()
+  .toLowerCase();
+
+export const OWNER_UID = envOwnerUid;
+export const ADMIN_EMAIL = envOwnerEmail || "freecity354@gmail.com";
 export const OWNER_EMAIL = ADMIN_EMAIL;
 
 export function isDesignatedOwnerUser(
   user: Pick<User, "uid" | "email" | "emailVerified"> | null | undefined,
 ): boolean {
   if (!user || user.emailVerified !== true) return false;
-  return user.uid?.trim() === OWNER_UID && user.email?.trim().toLowerCase() === OWNER_EMAIL;
+  if (user.email?.trim().toLowerCase() !== OWNER_EMAIL) return false;
+  if (OWNER_UID) {
+    return user.uid?.trim() === OWNER_UID;
+  }
+  return Boolean(user.uid?.trim());
 }
 
 export function isAdminUser(
@@ -600,12 +641,22 @@ export async function updateMemberCustomProfile(
   }
 }
 
+async function getSignedInAuthUser(): Promise<User | null> {
+  if (typeof auth?.authStateReady === "function") {
+    await auth.authStateReady();
+  }
+  return auth?.currentUser ?? null;
+}
+
 export async function fetchUserProfile(uid: string): Promise<UserProfileDoc | null> {
   const path = `users/${uid}`;
+  const currentUser = await getSignedInAuthUser();
+  if (!currentUser) return null;
   try {
     const snap = await getDoc(doc(db, "users", uid));
     return snap.exists() ? (snap.data() as UserProfileDoc) : null;
   } catch (error) {
+    if (!auth?.currentUser) return null;
     if (isUnavailableError(error)) {
       return await restGetDoc<UserProfileDoc>("users", uid, path);
     }
@@ -615,10 +666,13 @@ export async function fetchUserProfile(uid: string): Promise<UserProfileDoc | nu
 
 export async function fetchDiscordConnection(uid: string): Promise<DiscordConnectionDoc | null> {
   const path = `discordConnections/${uid}`;
+  const currentUser = await getSignedInAuthUser();
+  if (!currentUser) return null;
   try {
     const snap = await getDoc(doc(db, "discordConnections", uid));
     return snap.exists() ? (snap.data() as DiscordConnectionDoc) : null;
   } catch (error) {
+    if (!auth?.currentUser) return null;
     if (isUnavailableError(error)) {
       return await restGetDoc<DiscordConnectionDoc>("discordConnections", uid, path);
     }
@@ -681,6 +735,8 @@ export async function publishCommunityEvent(
 
 export async function fetchMemberApplications(uid: string): Promise<MemberApplicationDoc[]> {
   const path = "applications";
+  const currentUser = await getSignedInAuthUser();
+  if (!currentUser) return [];
   try {
     const q = query(collection(db, "applications"), where("userId", "==", uid));
     const snap = await getDocs(q);
@@ -688,6 +744,7 @@ export async function fetchMemberApplications(uid: string): Promise<MemberApplic
       .map((d) => ({ id: d.id, ...(d.data() as Omit<MemberApplicationDoc, "id">) }))
       .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
   } catch (error) {
+    if (!auth?.currentUser) return [];
     if (isUnavailableError(error)) {
       const items = await restRunQuery<Omit<MemberApplicationDoc, "id">>(
         "applications",
@@ -734,6 +791,8 @@ export async function fetchMemberPaymentTransactions(
   uid: string,
 ): Promise<PaymentTransactionDoc[]> {
   const path = "paymentTransactions";
+  const currentUser = await getSignedInAuthUser();
+  if (!currentUser) return [];
   try {
     const q = query(collection(db, "paymentTransactions"), where("userId", "==", uid));
     const snap = await getDocs(q);
@@ -741,6 +800,7 @@ export async function fetchMemberPaymentTransactions(
       .map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentTransactionDoc, "id">) }))
       .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
   } catch (error) {
+    if (!auth?.currentUser) return [];
     if (isUnavailableError(error)) {
       const items = await restRunQuery<Omit<PaymentTransactionDoc, "id">>(
         "paymentTransactions",

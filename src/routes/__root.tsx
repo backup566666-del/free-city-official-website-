@@ -210,7 +210,9 @@ function RootComponent() {
       state.location.pathname === "/dashboard" ||
       state.location.pathname.startsWith("/dashboard/") ||
       state.location.pathname === "/admin" ||
-      state.location.pathname.startsWith("/admin/"),
+      state.location.pathname.startsWith("/admin/") ||
+      state.location.pathname === "/project-team" ||
+      state.location.pathname.startsWith("/project-team/"),
   });
 
   // One app-wide listener: refresh route guards and data when the signed-in identity changes.
@@ -228,6 +230,11 @@ function RootComponent() {
       }
       if (previousUidRef.current !== nextUid) {
         previousUidRef.current = nextUid;
+        if (!nextUid) {
+          void queryClient.cancelQueries().then(() => {
+            queryClient.removeQueries();
+          });
+        }
         router.invalidate();
         if (nextUid) queryClient.invalidateQueries();
       }

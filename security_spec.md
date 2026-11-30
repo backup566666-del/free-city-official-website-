@@ -20,7 +20,7 @@
 
 1. **Shadow Field Injection on Profile Create**: Creating `/users/u1` with `{ uid: "u1", email: "a@b.com", isAdmin: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }` → Denied by `keys().hasOnly(...)`.
 2. **Identity Spoofing on Profile Create**: User `u1` creating `/users/u2` or setting `uid: "u2"` inside `/users/u1` → Denied by `request.auth.uid == userId` and `data.uid == request.auth.uid`.
-3. **Unverified Email Spoofing**: User with `email: "michalmark496@gmail.com"` and `email_verified: false` reading `/users/other` or writing `/events/e1` → Denied by `request.auth.token.email_verified == true`.
+3. **Unverified Email Spoofing**: User with `email: "freecity354@gmail.com"` and `email_verified: false` reading `/users/other` or writing `/events/e1` → Denied by `request.auth.token.email_verified == true`.
 4. **PII Cross-Member Read**: Signed-in user `u1` calling `getDoc(/users/u2)` or `getDocs(/users)` → Denied by `isOwner(userId) || isAdmin()` and `allow list: if isDesignatedOwner()`.
 5. **Client Timestamp Tampering**: Creating `/users/u1` or `/applications/a1` with backdated `createdAt: "2020-01-01"` → Denied by `data.createdAt == request.time`.
 6. **Immutable `createdAt` / `userId` Mutation**: Updating `/applications/a1` to change `userId` or `createdAt` → Denied by `incoming().userId == existing().userId && incoming().createdAt == existing().createdAt`.
@@ -36,4 +36,3 @@
 16. **Client Admin Roster Self-Appointment or Citizen Verification Bypass**: Client SDK attempt to read/write `/adminRoster/u1` or set `citizenStatus: "verified_citizen"` in `/memberGovernance/u1` → Denied by `allow read, write: if false`.
 17. **Client Disciplinary / Moderation / Request Tampering**: Client SDK attempt to alter `/disciplinaryRecords/*`, `/moderationReports/*`, `/adminRequests/*`, `/memberAdminNotes/*`, or `/adminAuditLogs/*` → Denied by `allow read, write: if false`.
 18. **Client Read of Email Credentials**: Any client reading `/emailSecrets/credentials` or `/emailConfig/settings` → Denied by `allow read, write: if false`.
-

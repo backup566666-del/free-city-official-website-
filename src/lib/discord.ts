@@ -12,15 +12,15 @@ export const DISCORD_OAUTH_STORAGE_KEY = "fc_discord_oauth_result";
 export const DISCORD_PORTAL_REDIRECT_URLS = [
   {
     label: "AI Studio Development",
-    url: "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+    url: "https://ais-dev-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app/discord/callback",
   },
   {
     label: "AI Studio Shared Preview",
-    url: "https://ais-pre-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+    url: "https://ais-pre-4nqumel755jjoniruts6mk-711374135423.europe-west2.run.app/discord/callback",
   },
   {
     label: "Firebase Hosting",
-    url: "https://noble-leaf-h6gf7.web.app/discord/callback",
+    url: "https://gen-lang-client-0996936501.web.app/discord/callback",
   },
 ] as const;
 

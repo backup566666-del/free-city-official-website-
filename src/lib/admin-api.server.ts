@@ -72,6 +72,17 @@ import {
 } from "./paystack.server";
 import { generateReceiptPdfBuffer } from "./receipts.server";
 import type { OrderDeliveryStatus } from "./topup-system";
+import {
+  deleteCommunityEvent,
+  deleteFaction,
+  deleteWebsiteAnnouncement,
+  getWebsiteManagementState,
+  listAllEventsForGovernance,
+  listFactions,
+  upsertCommunityEvent,
+  upsertFaction,
+  upsertWebsiteAnnouncement,
+} from "./project-team.server";
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -1281,6 +1292,157 @@ export async function handleAdminApiRequest(request: Request): Promise<Response 
           firestoreAdminConfigured,
         });
       }
+    }
+
+    // Community Governance: Factions Management
+    if (path === "/api/admin/factions" && request.method === "GET") {
+      const check = assertCallerPermission(caller, "citizens.view");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const factions = await listFactions(userIdToken);
+      return jsonResponse({ ok: true, factions });
+    }
+
+    if (path === "/api/admin/factions" && request.method === "POST") {
+      const check = assertCallerPermission(caller, "citizens.manage");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const body = await readJsonBody(request);
+      if (!body || typeof body["name"] !== "string" || typeof body["code"] !== "string") {
+        return jsonResponse({ error: "Faction name and code are required." }, 400);
+      }
+      const faction = await upsertFaction({
+        actor: user,
+        ...(typeof body["factionId"] === "string" ? { factionId: body["factionId"] } : {}),
+        name: body["name"],
+        code: body["code"],
+        type: (body["type"] as never) || "civilian",
+        leaderName: String(body["leaderName"] || "Unassigned"),
+        recruiting: body["recruiting"] !== false,
+        status: (body["status"] as "active" | "frozen" | "archived") || "active",
+        description: String(body["description"] || ""),
+        memberCount: Number(body["memberCount"] ?? 0),
+        userToken: userIdToken,
+      });
+      await appendAdminAuditLog({
+        action: "faction_upserted",
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        referenceId: faction.factionId,
+        summary: `Updated faction "${faction.name}" (${faction.code})`,
+      });
+      return jsonResponse({ ok: true, faction });
+    }
+
+    const adminFactionDeleteMatch = path.match(/^\/api\/admin\/factions\/([^/]+)$/);
+    if (adminFactionDeleteMatch && request.method === "DELETE") {
+      const check = assertCallerPermission(caller, "citizens.manage");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const factionId = decodeURIComponent(adminFactionDeleteMatch[1]!);
+      await deleteFaction({ factionId, userToken: userIdToken });
+      await appendAdminAuditLog({
+        action: "faction_deleted",
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        referenceId: factionId,
+        summary: `Deleted faction ${factionId}`,
+      });
+      return jsonResponse({ ok: true });
+    }
+
+    // Community Announcements Management
+    if (path === "/api/admin/announcements" && request.method === "GET") {
+      const check = assertCallerPermission(caller, "communications.view");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const state = await getWebsiteManagementState(userIdToken);
+      return jsonResponse({ ok: true, announcements: state.announcements });
+    }
+
+    if (path === "/api/admin/announcements" && request.method === "POST") {
+      const check = assertCallerPermission(caller, "communications.send");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const body = await readJsonBody(request);
+      if (!body || typeof body["title"] !== "string" || typeof body["content"] !== "string") {
+        return jsonResponse({ error: "Announcement title and content are required." }, 400);
+      }
+      const announcement = await upsertWebsiteAnnouncement({
+        actor: user,
+        ...(typeof body["announcementId"] === "string"
+          ? { announcementId: body["announcementId"] }
+          : {}),
+        tag: String(body["tag"] || "Announcement"),
+        title: body["title"],
+        content: body["content"],
+        ...(typeof body["ctaLabel"] === "string" ? { ctaLabel: body["ctaLabel"] } : {}),
+        ...(typeof body["ctaHref"] === "string" ? { ctaHref: body["ctaHref"] } : {}),
+        published: body["published"] !== false,
+        pinned: Boolean(body["pinned"]),
+        audience: (body["audience"] as "public" | "citizens" | "all") || "all",
+        userToken: userIdToken,
+      });
+      await appendAdminAuditLog({
+        action: "community_announcement_saved",
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        referenceId: announcement.announcementId,
+        summary: `Published community announcement "${announcement.title}"`,
+      });
+      return jsonResponse({ ok: true, announcement });
+    }
+
+    const adminAnnDeleteMatch = path.match(/^\/api\/admin\/announcements\/([^/]+)$/);
+    if (adminAnnDeleteMatch && request.method === "DELETE") {
+      const check = assertCallerPermission(caller, "communications.send");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const announcementId = decodeURIComponent(adminAnnDeleteMatch[1]!);
+      await deleteWebsiteAnnouncement({ announcementId, userToken: userIdToken });
+      return jsonResponse({ ok: true });
+    }
+
+    // Community Events Management
+    if (path === "/api/admin/events" && request.method === "GET") {
+      const check = assertCallerPermission(caller, "communications.view");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const events = await listAllEventsForGovernance(userIdToken);
+      return jsonResponse({ ok: true, events });
+    }
+
+    if (path === "/api/admin/events" && request.method === "POST") {
+      const check = assertCallerPermission(caller, "communications.send");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const body = await readJsonBody(request);
+      if (!body || typeof body["title"] !== "string" || typeof body["startsAt"] !== "string") {
+        return jsonResponse({ error: "Event title and startsAt are required." }, 400);
+      }
+      const event = await upsertCommunityEvent({
+        actor: user,
+        ...(typeof body["eventId"] === "string" ? { eventId: body["eventId"] } : {}),
+        title: body["title"],
+        startsAt: body["startsAt"],
+        location: typeof body["location"] === "string" ? body["location"] : "",
+        description: String(body["description"] || ""),
+        published: body["published"] !== false,
+        userToken: userIdToken,
+      });
+      await appendAdminAuditLog({
+        action: "community_event_saved",
+        actorUid: caller.uid,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        referenceId: String(event.id),
+        summary: `Saved community event "${event.title}"`,
+      });
+      return jsonResponse({ ok: true, event });
+    }
+
+    const adminEventDeleteMatch = path.match(/^\/api\/admin\/events\/([^/]+)$/);
+    if (adminEventDeleteMatch && request.method === "DELETE") {
+      const check = assertCallerPermission(caller, "communications.send");
+      if (!check.ok) return jsonResponse({ error: check.message }, check.status);
+      const eventId = decodeURIComponent(adminEventDeleteMatch[1]!);
+      await deleteCommunityEvent({ eventId, userToken: userIdToken });
+      return jsonResponse({ ok: true });
     }
 
     return jsonResponse({ error: "Admin endpoint not found." }, 404);

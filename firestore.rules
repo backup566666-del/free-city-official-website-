@@ -32,8 +32,7 @@ service cloud.firestore {
 
     function isDesignatedOwner() {
       return isVerifiedUser()
-        && request.auth.uid == 'dmwcA0f3bcZ7IAGIYgc9rpKmWi72'
-        && request.auth.token.email == 'michalmark496@gmail.com';
+        && request.auth.token.email == 'freecity354@gmail.com';
     }
 
     function isAdmin() {
@@ -375,6 +374,96 @@ service cloud.firestore {
     }
 
     match /adminAuditLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    // Server-only Central RBAC, Project Team Dashboard (Modules A-K), and Factions collections
+    // (Strictly enforced via verified server endpoints /api/rbac/*, /api/project-team/*, /api/admin/*)
+    match /rbacRoles/{roleId} {
+      allow read, write: if false;
+    }
+
+    match /rbacCustomPermissions/{permissionId} {
+      allow read, write: if false;
+    }
+
+    match /rbacAssignments/{userId} {
+      allow read, write: if false;
+    }
+
+    match /rbacAuditLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /platformSettings/{configId} {
+      allow read, write: if false;
+    }
+
+    match /platformSecrets/{secretId} {
+      allow read, write: if false;
+    }
+
+    match /bankWithdrawals/{withdrawalId} {
+      allow read, write: if false;
+    }
+
+    match /bankLedgerEntries/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /websiteConfig/{configId} {
+      allow read, write: if false;
+    }
+
+    match /websiteAnnouncements/{announcementId} {
+      allow read, write: if false;
+    }
+
+    match /projectRoadmapItems/{itemId} {
+      allow read, write: if false;
+    }
+
+    match /projectTasks/{taskId} {
+      allow read, write: if false;
+    }
+
+    match /projectBugReports/{bugId} {
+      allow read, write: if false;
+    }
+
+    match /projectFeatureRequests/{featureId} {
+      allow read, write: if false;
+    }
+
+    match /projectReleases/{releaseId} {
+      allow read, write: if false;
+    }
+
+    match /projectAnnouncements/{announcementId} {
+      allow read, write: if false;
+    }
+
+    match /projectDocuments/{docId} {
+      allow read, write: if false;
+    }
+
+    match /storeProducts/{productId} {
+      allow read, write: if false;
+    }
+
+    match /gameOpsConfig/{configId} {
+      allow read, write: if false;
+    }
+
+    match /gameUpdates/{updateId} {
+      allow read, write: if false;
+    }
+
+    match /securityAlerts/{alertId} {
+      allow read, write: if false;
+    }
+
+    match /factions/{factionId} {
       allow read, write: if false;
     }
   }

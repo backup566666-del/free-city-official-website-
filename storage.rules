@@ -1,0 +1,56 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isDesignatedOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'freecity354@gmail.com';
+    }
+
+    function isValidSegment(segment) {
+      return segment is string
+        && segment.size() >= 1
+        && segment.size() <= 128
+        && segment.matches('^[a-zA-Z0-9._\\-]+$');
+    }
+
+    // Member avatars and private citizen documents: owner or verified project owner only
+    match /users/{userId}/{fileName} {
+      allow read: if isValidSegment(userId)
+        && isValidSegment(fileName)
+        && isVerifiedUser()
+        && (request.auth.uid == userId || isDesignatedOwner());
+      allow write: if isValidSegment(userId)
+        && isValidSegment(fileName)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && request.resource != null
+        && request.resource.size < 5 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*') ||
+          request.resource.contentType == 'application/pdf'
+        );
+    }
+
+    // Public community/event assets readable by signed-in members, managed exclusively by the designated owner
+    match /public/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isDesignatedOwner()
+        && request.resource != null
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

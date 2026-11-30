@@ -1422,7 +1422,10 @@
           "enum": ["none", "pending", "verified_citizen", "revoked"]
         },
         "factionOrDepartment": { "type": "string", "maxLength": 80 },
-        "accountStatus": { "type": "string", "enum": ["active", "restricted", "suspended", "banned"] },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "restricted", "suspended", "banned"]
+        },
         "restrictedFeatures": { "type": "array" },
         "disciplinaryStatus": {
           "type": "string",
@@ -1514,7 +1517,16 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["requestId", "category", "title", "details", "requesterUid", "status", "createdAt", "updatedAt"]
+      "required": [
+        "requestId",
+        "category",
+        "title",
+        "details",
+        "requesterUid",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "MemberAdminNote": {
       "title": "MemberAdminNote",
@@ -1524,7 +1536,10 @@
         "noteId": { "type": "string", "maxLength": 128 },
         "targetUid": { "type": "string", "maxLength": 128 },
         "authorUid": { "type": "string", "maxLength": 128 },
-        "category": { "type": "string", "enum": ["general", "moderation", "finance", "citizenship"] },
+        "category": {
+          "type": "string",
+          "enum": ["general", "moderation", "finance", "citizenship"]
+        },
         "content": { "type": "string", "maxLength": 1000 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -1558,7 +1573,15 @@
         "updatedBy": { "type": "string", "maxLength": 254 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["templateId", "name", "category", "subject", "bodyText", "updatedBy", "updatedAt"]
+      "required": [
+        "templateId",
+        "name",
+        "category",
+        "subject",
+        "bodyText",
+        "updatedBy",
+        "updatedAt"
+      ]
     },
     "CommunicationLog": {
       "title": "CommunicationLog",
@@ -1568,12 +1591,23 @@
         "commId": { "type": "string", "maxLength": 128 },
         "recipientEmail": { "type": "string", "format": "email", "maxLength": 254 },
         "subject": { "type": "string", "maxLength": 140 },
-        "transport": { "type": "string", "enum": ["gmail_api", "resend", "webhook", "unconfigured"] },
+        "transport": {
+          "type": "string",
+          "enum": ["gmail_api", "resend", "webhook", "unconfigured"]
+        },
         "status": { "type": "string", "enum": ["sent", "failed", "pending_config"] },
         "sentByUid": { "type": "string", "maxLength": 128 },
         "sentAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["commId", "recipientEmail", "subject", "transport", "status", "sentByUid", "sentAt"]
+      "required": [
+        "commId",
+        "recipientEmail",
+        "subject",
+        "transport",
+        "status",
+        "sentByUid",
+        "sentAt"
+      ]
     },
     "EmailSettings": {
       "title": "EmailSettings",
@@ -1615,7 +1649,382 @@
         "summary": { "type": "string", "maxLength": 300 },
         "performedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["logId", "source", "action", "actorUid", "actorEmail", "actorRole", "result", "summary", "performedAt"]
+      "required": [
+        "logId",
+        "source",
+        "action",
+        "actorUid",
+        "actorEmail",
+        "actorRole",
+        "result",
+        "summary",
+        "performedAt"
+      ]
+    },
+    "RbacRole": {
+      "title": "RbacRole",
+      "description": "Server-managed Central RBAC role definition covering Member, Administrator, and Project Team modules.",
+      "type": "object",
+      "properties": {
+        "roleId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "priority": { "type": "number" },
+        "isSystemProtected": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roleId",
+        "name",
+        "description",
+        "priority",
+        "isSystemProtected",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "RbacCustomPermission": {
+      "title": "RbacCustomPermission",
+      "description": "Server-managed custom permission capability key attachable to RBAC roles.",
+      "type": "object",
+      "properties": {
+        "permissionId": { "type": "string", "maxLength": 128 },
+        "key": { "type": "string", "maxLength": 120 },
+        "label": { "type": "string", "maxLength": 120 },
+        "scope": { "type": "string", "enum": ["member", "administrator", "project_team"] },
+        "description": { "type": "string", "maxLength": 400 },
+        "createdBy": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["permissionId", "key", "label", "scope", "description", "createdBy", "createdAt"]
+    },
+    "RbacAssignment": {
+      "title": "RbacAssignment",
+      "description": "Server-managed user-to-role assignment record isolated by dashboard environment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "status", "updatedBy", "updatedAt"]
+    },
+    "RbacAuditLog": {
+      "title": "RbacAuditLog",
+      "description": "Server-only immutable audit log for RBAC role creation, assignments, and permission edits.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128 },
+        "actionType": { "type": "string", "maxLength": 64 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "logId",
+        "actionType",
+        "actorUid",
+        "actorEmail",
+        "targetId",
+        "summary",
+        "createdAt"
+      ]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Server-only central platform authentication, registration, security, and verification policy.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "maxLength": 64 },
+        "siteName": { "type": "string", "maxLength": 100 },
+        "supportEmail": { "type": "string", "maxLength": 254 },
+        "registrationOpen": { "type": "boolean" },
+        "googleAuthEnabled": { "type": "boolean" },
+        "discordLinkingEnabled": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "siteName", "registrationOpen", "googleAuthEnabled", "updatedAt"]
+    },
+    "PlatformSecrets": {
+      "title": "PlatformSecrets",
+      "description": "Server-only write-only backend secrets vault completely inaccessible to client SDKs.",
+      "type": "object",
+      "properties": {
+        "secretId": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "BankWithdrawal": {
+      "title": "BankWithdrawal",
+      "description": "Server-managed Free City Bank treasury withdrawal request and payout approval workflow.",
+      "type": "object",
+      "properties": {
+        "withdrawalId": { "type": "string", "maxLength": 128 },
+        "amountNaira": { "type": "number" },
+        "destinationLabel": { "type": "string", "maxLength": 160 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "disbursed"] },
+        "requestedBy": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "withdrawalId",
+        "amountNaira",
+        "destinationLabel",
+        "status",
+        "requestedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BankLedgerEntry": {
+      "title": "BankLedgerEntry",
+      "description": "Server-managed Free City Bank manual ledger entry and reconciliation adjustment.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string", "maxLength": 128 },
+        "direction": { "type": "string", "enum": ["incoming", "outgoing"] },
+        "category": { "type": "string", "maxLength": 64 },
+        "amountNaira": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 400 },
+        "recordedBy": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "entryId",
+        "direction",
+        "category",
+        "amountNaira",
+        "reference",
+        "description",
+        "recordedBy",
+        "createdAt"
+      ]
+    },
+    "WebsiteConfig": {
+      "title": "WebsiteConfig",
+      "description": "Server-managed website homepage content, hero copy, navigation labels, and appearance toggles.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "maxLength": 64 },
+        "heroTitle": { "type": "string", "maxLength": 160 },
+        "heroSubtitle": { "type": "string", "maxLength": 500 },
+        "primaryCtaLabel": { "type": "string", "maxLength": 80 },
+        "accentTheme": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "heroTitle", "heroSubtitle", "updatedAt"]
+    },
+    "WebsiteAnnouncement": {
+      "title": "WebsiteAnnouncement",
+      "description": "Server-managed public or community-targeted website announcements.",
+      "type": "object",
+      "properties": {
+        "announcementId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "audience": { "type": "string", "enum": ["public", "members", "staff"] },
+        "published": { "type": "boolean" },
+        "authorEmail": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "announcementId",
+        "title",
+        "body",
+        "audience",
+        "published",
+        "authorEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectRoadmapItem": {
+      "title": "ProjectRoadmapItem",
+      "description": "Project Team development roadmap milestone and progress tracker.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "phase": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["planned", "in_progress", "qa", "shipped"] },
+        "progressPct": { "type": "number" },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "title", "phase", "status", "progressPct", "updatedAt"]
+    },
+    "ProjectTask": {
+      "title": "ProjectTask",
+      "description": "Project Team engineering/operations task item.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["todo", "in_progress", "review", "done"] },
+        "assignee": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "title", "priority", "status", "updatedAt"]
+    },
+    "ProjectBugReport": {
+      "title": "ProjectBugReport",
+      "description": "Project Team tracked software bug and remediation report.",
+      "type": "object",
+      "properties": {
+        "bugId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["open", "investigating", "resolved"] },
+        "reportedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bugId", "title", "severity", "status", "updatedAt"]
+    },
+    "ProjectFeatureRequest": {
+      "title": "ProjectFeatureRequest",
+      "description": "Project Team tracked feature proposal and prioritization state.",
+      "type": "object",
+      "properties": {
+        "featureId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "status": {
+          "type": "string",
+          "enum": ["proposed", "approved", "building", "shipped", "declined"]
+        },
+        "votes": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["featureId", "title", "status", "updatedAt"]
+    },
+    "ProjectRelease": {
+      "title": "ProjectRelease",
+      "description": "Project Team software release notes and deployment log.",
+      "type": "object",
+      "properties": {
+        "releaseId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["releaseId", "version", "title", "notes", "publishedAt"]
+    },
+    "ProjectAnnouncement": {
+      "title": "ProjectAnnouncement",
+      "description": "Internal Project Team leadership and developer broadcast announcement.",
+      "type": "object",
+      "properties": {
+        "announcementId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "authorEmail": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["announcementId", "title", "message", "authorEmail", "createdAt"]
+    },
+    "ProjectDocument": {
+      "title": "ProjectDocument",
+      "description": "Internal Project Team architecture, operational runbook, and documentation record.",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 64 },
+        "content": { "type": "string", "maxLength": 6000 },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docId", "title", "category", "content", "updatedAt"]
+    },
+    "StoreProduct": {
+      "title": "StoreProduct",
+      "description": "Project Team store SKU catalog record for top-ups, VIP plans, and digital offerings.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["topup", "vip", "addon"] },
+        "priceNaira": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "sku", "name", "category", "priceNaira", "active", "updatedAt"]
+    },
+    "GameOpsConfig": {
+      "title": "GameOpsConfig",
+      "description": "Server-managed game server status, player capacity, rules metadata, and maintenance flags.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "maxLength": 64 },
+        "serverStatus": { "type": "string", "enum": ["online", "maintenance", "degraded"] },
+        "maxPlayers": { "type": "number" },
+        "activePlayersCount": { "type": "number" },
+        "currentPatchVersion": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "serverStatus", "maxPlayers", "currentPatchVersion", "updatedAt"]
+    },
+    "GameUpdate": {
+      "title": "GameUpdate",
+      "description": "Server-managed game patch changelog and event control entry.",
+      "type": "object",
+      "properties": {
+        "updateId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updateId", "version", "title", "summary", "publishedAt"]
+    },
+    "SecurityAlert": {
+      "title": "SecurityAlert",
+      "description": "Server-managed security monitoring and suspicious access alert.",
+      "type": "object",
+      "properties": {
+        "alertId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "status": { "type": "string", "enum": ["open", "acknowledged", "resolved"] },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["alertId", "title", "severity", "status", "createdAt"]
+    },
+    "FactionRecord": {
+      "title": "FactionRecord",
+      "description": "Server-managed city faction and department registry managed by Administrators.",
+      "type": "object",
+      "properties": {
+        "factionId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "category": {
+          "type": "string",
+          "enum": ["law_enforcement", "emergency", "government", "syndicate", "civilian_org"]
+        },
+        "leaderName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "suspended", "recruiting"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["factionId", "name", "category", "leaderName", "status", "updatedAt"]
     }
   },
   "firestore": {
@@ -1661,7 +2070,7 @@
     },
     "/vipSubscriptions/{userId}": {
       "schema": { "$ref": "#/entities/VipSubscription" },
-      "description": "Verified Free City VIP Titans subscription records written strictly by the server after Paystack verification."
+      "description": "Verified Free City VIP Titans subscriptions records written strictly by the server after Paystack verification."
     },
     "/aiConfig/{configId}": {
       "schema": { "$ref": "#/entities/AiSettings" },
@@ -1750,6 +2159,94 @@
     "/adminAuditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Server-only immutable audit logs for all Administration Control Center actions."
+    },
+    "/rbacRoles/{roleId}": {
+      "schema": { "$ref": "#/entities/RbacRole" },
+      "description": "Server-only Central RBAC role definitions governing Project Team and Administrator access."
+    },
+    "/rbacCustomPermissions/{permissionId}": {
+      "schema": { "$ref": "#/entities/RbacCustomPermission" },
+      "description": "Server-only custom capability permission keys created by the Project Owner or authorized roles."
+    },
+    "/rbacAssignments/{userId}": {
+      "schema": { "$ref": "#/entities/RbacAssignment" },
+      "description": "Server-only user RBAC role assignments enforcing dashboard separation."
+    },
+    "/rbacAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/RbacAuditLog" },
+      "description": "Server-only immutable audit logs for Central RBAC role and permission changes."
+    },
+    "/platformSettings/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Server-only central platform authentication, registration, and verification settings."
+    },
+    "/platformSecrets/{secretId}": {
+      "schema": { "$ref": "#/entities/PlatformSecrets" },
+      "description": "Server-only write-only backend secrets vault completely inaccessible to client SDKs."
+    },
+    "/bankWithdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/BankWithdrawal" },
+      "description": "Server-only Free City Bank withdrawal requests and approvals."
+    },
+    "/bankLedgerEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/BankLedgerEntry" },
+      "description": "Server-only Free City Bank ledger entries and transaction reconciliation records."
+    },
+    "/websiteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/WebsiteConfig" },
+      "description": "Server-managed website configuration and homepage copy."
+    },
+    "/websiteAnnouncements/{announcementId}": {
+      "schema": { "$ref": "#/entities/WebsiteAnnouncement" },
+      "description": "Server-managed website announcements."
+    },
+    "/projectRoadmapItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ProjectRoadmapItem" },
+      "description": "Server-only Project Team roadmap milestones."
+    },
+    "/projectTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ProjectTask" },
+      "description": "Server-only Project Team tasks."
+    },
+    "/projectBugReports/{bugId}": {
+      "schema": { "$ref": "#/entities/ProjectBugReport" },
+      "description": "Server-only Project Team bug reports."
+    },
+    "/projectFeatureRequests/{featureId}": {
+      "schema": { "$ref": "#/entities/ProjectFeatureRequest" },
+      "description": "Server-only Project Team feature requests."
+    },
+    "/projectReleases/{releaseId}": {
+      "schema": { "$ref": "#/entities/ProjectRelease" },
+      "description": "Server-only Project Team release changelog records."
+    },
+    "/projectAnnouncements/{announcementId}": {
+      "schema": { "$ref": "#/entities/ProjectAnnouncement" },
+      "description": "Server-only internal Project Team announcements."
+    },
+    "/projectDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/ProjectDocument" },
+      "description": "Server-only internal Project Team architecture and operations documentation."
+    },
+    "/storeProducts/{productId}": {
+      "schema": { "$ref": "#/entities/StoreProduct" },
+      "description": "Server-managed store catalog SKUs for top-ups and VIP packages."
+    },
+    "/gameOpsConfig/{configId}": {
+      "schema": { "$ref": "#/entities/GameOpsConfig" },
+      "description": "Server-only game server status and operations configuration."
+    },
+    "/gameUpdates/{updateId}": {
+      "schema": { "$ref": "#/entities/GameUpdate" },
+      "description": "Server-only game patch and server announcement records."
+    },
+    "/securityAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SecurityAlert" },
+      "description": "Server-only security monitoring alerts."
+    },
+    "/factions/{factionId}": {
+      "schema": { "$ref": "#/entities/FactionRecord" },
+      "description": "Server-managed Free City factions and departments."
     }
   }
 }

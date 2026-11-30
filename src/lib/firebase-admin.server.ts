@@ -26,8 +26,8 @@ export type VerifiedFirebaseUser = {
   emailVerified: boolean;
 };
 
-export const DEFAULT_OWNER_UID = "dmwcA0f3bcZ7IAGIYgc9rpKmWi72";
-export const DEFAULT_OWNER_EMAIL = "michalmark496@gmail.com";
+export const DEFAULT_OWNER_UID = "";
+export const DEFAULT_OWNER_EMAIL = "freecity354@gmail.com";
 
 export function getDesignatedOwnerConfig(): { ownerUid: string; ownerEmail: string } {
   const ownerUid = process.env["FREE_CITY_OWNER_UID"]?.trim() || DEFAULT_OWNER_UID;
@@ -39,7 +39,11 @@ export function getDesignatedOwnerConfig(): { ownerUid: string; ownerEmail: stri
 export function isServerDesignatedOwner(user: VerifiedFirebaseUser | null | undefined): boolean {
   if (!user || !user.emailVerified) return false;
   const { ownerUid, ownerEmail } = getDesignatedOwnerConfig();
-  return user.uid.trim() === ownerUid && user.email.trim().toLowerCase() === ownerEmail;
+  if (user.email.trim().toLowerCase() !== ownerEmail) return false;
+  if (ownerUid) {
+    return user.uid.trim() === ownerUid;
+  }
+  return Boolean(user.uid.trim());
 }
 
 export async function verifyFirebaseIdTokenAllowUnverified(
@@ -619,6 +623,45 @@ export async function firestoreListDocsWithUserToken<T extends Record<string, un
       const id = fullName.split("/").pop() ?? "";
       return { id, ...decodeDocFields<T>(docItem.fields) };
     });
+}
+
+export async function firestoreSetDocWithUserToken(
+  collection: string,
+  docId: string,
+  data: Record<string, unknown>,
+  userIdToken: string | null,
+): Promise<boolean> {
+  if (!userIdToken) return false;
+  const apiKey = encodeURIComponent(firebaseConfig.apiKey);
+  const url = `${FIRESTORE_DOCUMENTS_BASE}/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}?key=${apiKey}`;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${userIdToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ fields: encodeDocFields(data) }),
+    signal: AbortSignal.timeout(8000),
+  });
+  return res.ok;
+}
+
+export async function firestoreDeleteDocWithUserToken(
+  collection: string,
+  docId: string,
+  userIdToken: string | null,
+): Promise<boolean> {
+  if (!userIdToken) return false;
+  const apiKey = encodeURIComponent(firebaseConfig.apiKey);
+  const url = `${FIRESTORE_DOCUMENTS_BASE}/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}?key=${apiKey}`;
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${userIdToken}`,
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+  return res.ok || res.status === 404;
 }
 
 export async function bootstrapAuthUserRecords(params: {

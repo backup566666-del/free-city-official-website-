@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User } from "firebase/auth";
-import { KeyRound, Mail, Save, Send, Trash2 } from "lucide-react";
+import { CalendarDays, KeyRound, Mail, Megaphone, Plus, Save, Send, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
@@ -23,7 +23,13 @@ import {
   type CommunicationTemplate,
 } from "@/lib/admin";
 import {
+  deleteAdminAnnouncementClient,
+  deleteAdminEventClient,
+  fetchAdminAnnouncementsClient,
+  fetchAdminEventsClient,
   fetchCommunicationsHub,
+  saveAdminAnnouncementClient,
+  saveAdminEventClient,
   sendAdminOfficialEmailClient,
   updateEmailTransportConfigClient,
   upsertCommunicationTemplateClient,
@@ -74,6 +80,74 @@ export function AdminCommunicationsSection({
     queryKey: ["admin-communications", user.uid],
     queryFn: () => fetchCommunicationsHub(user),
   });
+
+  const announcementsQuery = useQuery({
+    queryKey: ["admin-announcements", user.uid],
+    queryFn: () => fetchAdminAnnouncementsClient(user),
+  });
+
+  const eventsQuery = useQuery({
+    queryKey: ["admin-events", user.uid],
+    queryFn: () => fetchAdminEventsClient(user),
+  });
+
+  const [annTag, setAnnTag] = useState("Community");
+  const [annTitle, setAnnTitle] = useState("");
+  const [annContent, setAnnContent] = useState("");
+  const [savingAnn, setSavingAnn] = useState(false);
+
+  const [evTitle, setEvTitle] = useState("");
+  const [evStartsAt, setEvStartsAt] = useState("");
+  const [evLocation, setEvLocation] = useState("");
+  const [evDesc, setEvDesc] = useState("");
+  const [savingEv, setSavingEv] = useState(false);
+
+  async function handlePublishAnnouncement(e: FormEvent) {
+    e.preventDefault();
+    setSavingAnn(true);
+    try {
+      await saveAdminAnnouncementClient(user, {
+        tag: annTag.trim() || "Community",
+        title: annTitle.trim(),
+        content: annContent.trim(),
+        published: true,
+        pinned: true,
+        audience: "all",
+      });
+      toast.success("Announcement published.");
+      setAnnTitle("");
+      setAnnContent("");
+      await queryClient.invalidateQueries({ queryKey: ["admin-announcements", user.uid] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save announcement.");
+    } finally {
+      setSavingAnn(false);
+    }
+  }
+
+  async function handlePublishEvent(e: FormEvent) {
+    e.preventDefault();
+    setSavingEv(true);
+    try {
+      await saveAdminEventClient(user, {
+        title: evTitle.trim(),
+        startsAt: evStartsAt.trim(),
+        location: evLocation.trim(),
+        description: evDesc.trim(),
+        published: true,
+      });
+      toast.success("Community event published.");
+      setEvTitle("");
+      setEvStartsAt("");
+      setEvLocation("");
+      setEvDesc("");
+      await queryClient.invalidateQueries({ queryKey: ["admin-events", user.uid] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save event.");
+    } finally {
+      setSavingEv(false);
+    }
+  }
 
   const transport = hubQuery.data?.transport;
   const templates = hubQuery.data?.templates ?? [];
@@ -511,6 +585,143 @@ export function AdminCommunicationsSection({
             </table>
           </div>
         )}
+      </div>
+
+      {/* Community Announcements Manager */}
+      <div className="glass-obsidian space-y-4 rounded-2xl border border-white/12 p-5">
+        <h3 className="flex items-center gap-2 font-display text-lg font-extrabold uppercase">
+          <Megaphone className="h-4 w-4 text-gold" /> Community Announcements
+        </h3>
+        {canSend && (
+          <form onSubmit={handlePublishAnnouncement} className="grid gap-3 sm:grid-cols-3">
+            <Input
+              placeholder="Tag (e.g. City Hall)"
+              value={annTag}
+              onChange={(e) => setAnnTag(e.target.value)}
+            />
+            <Input
+              placeholder="Announcement title"
+              value={annTitle}
+              onChange={(e) => setAnnTitle(e.target.value)}
+              className="sm:col-span-2"
+              required
+            />
+            <Textarea
+              placeholder="Announcement body visible to Free City members..."
+              value={annContent}
+              onChange={(e) => setAnnContent(e.target.value)}
+              rows={2}
+              className="sm:col-span-3"
+              required
+            />
+            <Button type="submit" variant="gold" size="sm" disabled={savingAnn}>
+              <Plus className="h-3.5 w-3.5" /> {savingAnn ? "Publishing…" : "Publish Announcement"}
+            </Button>
+          </form>
+        )}
+        <div className="space-y-2">
+          {(announcementsQuery.data ?? []).length === 0 ? (
+            <p className="text-xs text-muted-foreground">No announcements published yet.</p>
+          ) : (
+            (announcementsQuery.data ?? []).map((ann) => (
+              <div
+                key={ann.announcementId}
+                className="flex items-start justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 text-xs"
+              >
+                <div>
+                  <p className="font-mono text-[11px] uppercase text-electric">[{ann.tag}]</p>
+                  <p className="font-semibold text-foreground">{ann.title}</p>
+                  <p className="mt-1 text-zinc-400">{ann.content}</p>
+                </div>
+                {canSend && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={async () => {
+                      await deleteAdminAnnouncementClient(user, ann.announcementId);
+                      await queryClient.invalidateQueries({
+                        queryKey: ["admin-announcements", user.uid],
+                      });
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Community Events Manager */}
+      <div className="glass-obsidian space-y-4 rounded-2xl border border-white/12 p-5">
+        <h3 className="flex items-center gap-2 font-display text-lg font-extrabold uppercase">
+          <CalendarDays className="h-4 w-4 text-electric" /> Community Events Management
+        </h3>
+        {canSend && (
+          <form onSubmit={handlePublishEvent} className="grid gap-3 sm:grid-cols-3">
+            <Input
+              placeholder="Event title"
+              value={evTitle}
+              onChange={(e) => setEvTitle(e.target.value)}
+              required
+            />
+            <Input
+              placeholder="Starts at (e.g. 2026-12-12 20:00 UTC)"
+              value={evStartsAt}
+              onChange={(e) => setEvStartsAt(e.target.value)}
+              required
+            />
+            <Input
+              placeholder="Location (optional)"
+              value={evLocation}
+              onChange={(e) => setEvLocation(e.target.value)}
+            />
+            <Textarea
+              placeholder="Event briefing..."
+              value={evDesc}
+              onChange={(e) => setEvDesc(e.target.value)}
+              rows={2}
+              className="sm:col-span-3"
+              required
+            />
+            <Button type="submit" variant="neon" size="sm" disabled={savingEv}>
+              <Plus className="h-3.5 w-3.5" /> {savingEv ? "Publishing…" : "Create Event"}
+            </Button>
+          </form>
+        )}
+        <div className="space-y-2">
+          {(eventsQuery.data ?? []).length === 0 ? (
+            <p className="text-xs text-muted-foreground">No events scheduled yet.</p>
+          ) : (
+            (eventsQuery.data ?? []).map((ev) => (
+              <div
+                key={ev.id}
+                className="flex items-start justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 text-xs"
+              >
+                <div>
+                  <p className="font-mono text-[11px] text-electric">{ev.startsAt}</p>
+                  <p className="font-semibold text-foreground">{ev.title}</p>
+                  <p className="mt-1 text-zinc-400">{ev.description}</p>
+                </div>
+                {canSend && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={async () => {
+                      await deleteAdminEventClient(user, ev.id);
+                      await queryClient.invalidateQueries({ queryKey: ["admin-events", user.uid] });
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
       </div>
 
       {/* Confirm Email Send */}

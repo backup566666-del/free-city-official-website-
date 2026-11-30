@@ -10,10 +10,10 @@ import type {
 } from "./firebase";
 import { resolveMemberVipState, type VipSubscriptionDoc } from "./vip";
 
-// Designated Owner identity anchors (Website Owner: Mike).
-// Identified strictly by BOTH exact Firebase UID AND exact verified email address.
-export const DESIGNATED_OWNER_UID = "dmwcA0f3bcZ7IAGIYgc9rpKmWi72";
-export const DESIGNATED_OWNER_EMAIL = "michalmark496@gmail.com";
+// Designated Owner identity anchors (Website & Project Owner).
+// Identified strictly by verified Firebase Auth email (and exact UID when pinned via env).
+export const DESIGNATED_OWNER_UID = "";
+export const DESIGNATED_OWNER_EMAIL = "freecity354@gmail.com";
 
 export type BadgeCategory =
   | "Leadership"
@@ -540,10 +540,14 @@ export function isDesignatedOwnerIdentity(
   if (!user || user.emailVerified !== true) return false;
   const expectedUid = (ownerConfig?.ownerUid ?? DESIGNATED_OWNER_UID).trim();
   const expectedEmail = (ownerConfig?.ownerEmail ?? DESIGNATED_OWNER_EMAIL).trim().toLowerCase();
-  if (!expectedUid || !expectedEmail) return false;
+  if (!expectedEmail) return false;
   const actualUid = (user.uid ?? "").trim();
   const actualEmail = (user.email ?? "").trim().toLowerCase();
-  return actualUid === expectedUid && actualEmail === expectedEmail;
+  if (!actualUid || actualEmail !== expectedEmail) return false;
+  if (expectedUid) {
+    return actualUid === expectedUid;
+  }
+  return true;
 }
 
 function toIsoDateOrFallback(value: unknown, fallbackIso: string): string {

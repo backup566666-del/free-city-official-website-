@@ -56,8 +56,8 @@ vi.mock("@/lib/ai-client", () => ({
 
 vi.mock("@/lib/firebase-admin.server", () => ({
   getDesignatedOwnerConfig: () => ({
-    ownerUid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-    ownerEmail: "michalmark496@gmail.com",
+    ownerUid: "",
+    ownerEmail: "freecity354@gmail.com",
   }),
   verifyFirebaseIdToken: (...args: unknown[]) => verifyTokenMock(...args),
   isFirestoreAdminConfigured: (...args: unknown[]) => isFirestoreAdminConfiguredMock(...args),
@@ -71,8 +71,8 @@ vi.mock("@/lib/firebase-admin.server", () => ({
       Boolean(
         user &&
         user.emailVerified &&
-        user.uid === "dmwcA0f3bcZ7IAGIYgc9rpKmWi72" &&
-        user.email.trim().toLowerCase() === "michalmark496@gmail.com",
+        user.uid.trim().length > 0 &&
+        user.email.trim().toLowerCase() === "freecity354@gmail.com",
       ),
   ),
 }));
@@ -240,8 +240,8 @@ describe("FREE CITY AI assistant, knowledge grounding, search, and admin control
 
     // Admin update -> 200 with write-only masked secret (never plaintext)
     verifyTokenMock.mockResolvedValue({
-      uid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-      email: "michalmark496@gmail.com",
+      uid: "owner-uid-001",
+      email: "freecity354@gmail.com",
       emailVerified: true,
     });
     const putRes = await handleAiApiRequest(
@@ -429,8 +429,8 @@ describe("FREE CITY AI assistant, knowledge grounding, search, and admin control
 
   it("renders AdminAiControlsCard with usage monitoring, model select, and write-only secret inputs", async () => {
     const adminUser = {
-      uid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
-      email: "michalmark496@gmail.com",
+      uid: "owner-uid-001",
+      email: "freecity354@gmail.com",
       emailVerified: true,
       getIdToken: vi.fn().mockResolvedValue("admin-jwt"),
     } as unknown as User;

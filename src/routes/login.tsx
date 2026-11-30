@@ -50,6 +50,7 @@ import {
   googleProvider,
   syncUserProfile,
 } from "@/lib/firebase";
+import { fetchRbacMe } from "@/lib/rbac-client";
 import { cn } from "@/lib/utils";
 
 const CONNECT_DISCORD_FLAG_KEY = "fc_connect_discord_after_login";
@@ -124,7 +125,7 @@ function formatAuthError(
       case "auth/invalid-credential":
       case "auth/wrong-password":
       case "auth/user-not-found":
-        return "Incorrect email or password. Double-check your credentials or reset your password.";
+        return "Incorrect email or password. If you registered on the previous Free City backend with email/password, use Create Account below to re-establish your credentials on the new portal, or sign in with Google.";
       case "auth/weak-password":
         return "Password must be at least 6 characters long.";
       case "auth/too-many-requests":
@@ -166,6 +167,7 @@ function LoginPage() {
   const [authHandlerBlocked, setAuthHandlerBlocked] = useState(false);
   const [sameOriginProxy, setSameOriginProxy] = useState(false);
   const [popupBlockedInFrame, setPopupBlockedInFrame] = useState(false);
+  const [suggestAccountMigration, setSuggestAccountMigration] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
@@ -222,11 +224,25 @@ function LoginPage() {
   useEffect(() => {
     let active = true;
 
-    const redirectToDashboard = () => {
+    const redirectToDashboard = async () => {
       if ((discordIntent || hasDiscordIntentInUrl()) && typeof window !== "undefined") {
         window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
       }
-      navigate({ to: "/dashboard", replace: true });
+      const cur = auth.currentUser;
+      let target: "/dashboard" | "/project-team" | "/admin" = "/dashboard";
+      if (cur) {
+        try {
+          const rbac = await fetchRbacMe(cur);
+          if (!rbac.memberDashboardAllowed && rbac.projectTeamDashboardAllowed) {
+            target = "/project-team";
+          } else if (!rbac.memberDashboardAllowed && rbac.adminDashboardAllowed) {
+            target = "/admin";
+          }
+        } catch {
+          target = "/dashboard";
+        }
+      }
+      navigate({ to: target, replace: true });
     };
 
     const handleRedirectAndSession = async () => {
@@ -245,7 +261,7 @@ function LoginPage() {
             }
             await router.invalidate();
             if (active) {
-              redirectToDashboard();
+              void redirectToDashboard();
             }
             return;
           }
@@ -272,7 +288,7 @@ function LoginPage() {
         await auth.authStateReady();
       }
       if (active && auth.currentUser && !signingInRef.current) {
-        redirectToDashboard();
+        void redirectToDashboard();
       }
     };
 
@@ -280,7 +296,7 @@ function LoginPage() {
 
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (active && firebaseUser && !signingInRef.current) {
-        redirectToDashboard();
+        void redirectToDashboard();
       }
     });
 
@@ -334,6 +350,13 @@ function LoginPage() {
       });
     }
     const message = formatAuthError(err, providerKey);
+    setSuggestAccountMigration(
+      providerKey === "email" &&
+        mode === "signin" &&
+        (code === "auth/invalid-credential" ||
+          code === "auth/user-not-found" ||
+          code === "auth/wrong-password"),
+    );
     setLastErrorSource(providerKey === "google" || providerKey === "discord" ? "social" : "email");
     setError(message);
     toast.error(message);
@@ -404,7 +427,18 @@ function LoginPage() {
         // Profile sync is retried inside the dashboard so transient Firestore errors never block sign-in.
       }
       await router.invalidate();
-      navigate({ to: "/dashboard", replace: true });
+      let postLoginTarget: "/dashboard" | "/project-team" | "/admin" = "/dashboard";
+      try {
+        const rbac = await fetchRbacMe(credential.user);
+        if (!rbac.memberDashboardAllowed && rbac.projectTeamDashboardAllowed) {
+          postLoginTarget = "/project-team";
+        } else if (!rbac.memberDashboardAllowed && rbac.adminDashboardAllowed) {
+          postLoginTarget = "/admin";
+        }
+      } catch {
+        postLoginTarget = "/dashboard";
+      }
+      navigate({ to: postLoginTarget, replace: true });
     } catch (err) {
       signingInRef.current = false;
       if (connectDiscordAfter && !discordIntent && typeof window !== "undefined") {
@@ -519,7 +553,20 @@ function LoginPage() {
         window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
       }
       await router.invalidate();
-      navigate({ to: "/dashboard", replace: true });
+      let postEmailTarget: "/dashboard" | "/project-team" | "/admin" = "/dashboard";
+      if (auth.currentUser) {
+        try {
+          const rbac = await fetchRbacMe(auth.currentUser);
+          if (!rbac.memberDashboardAllowed && rbac.projectTeamDashboardAllowed) {
+            postEmailTarget = "/project-team";
+          } else if (!rbac.memberDashboardAllowed && rbac.adminDashboardAllowed) {
+            postEmailTarget = "/admin";
+          }
+        } catch {
+          postEmailTarget = "/dashboard";
+        }
+      }
+      navigate({ to: postEmailTarget, replace: true });
     } catch (err) {
       signingInRef.current = false;
       handleAuthFailure(err, "email");
@@ -566,6 +613,32 @@ function LoginPage() {
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-white/20 disabled:opacity-50"
             >
               Try Redirect Sign-In
+            </button>
+          </div>
+        )}
+        {suggestAccountMigration && mode === "signin" && (
+          <div className="flex flex-wrap gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMode("signup");
+                setError(null);
+                setSuggestAccountMigration(false);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-gold/50 bg-gold/15 px-3 py-1.5 text-[11px] font-semibold text-gold transition-colors hover:bg-gold/25"
+            >
+              Re-register on New Portal
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("reset");
+                setError(null);
+                setSuggestAccountMigration(false);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-white/20"
+            >
+              Reset Password
             </button>
           </div>
         )}
@@ -980,7 +1053,9 @@ function LoginPage() {
           </div>
 
           <p className="mt-6 border-t border-white/10 pt-4 text-xs leading-relaxed text-muted-foreground">
-            Protected by Firebase Authentication. Review our{" "}
+            Protected by the new Free City Firebase Authentication backend. Returning Google members
+            can sign straight in; returning email/password members can use Create Account to
+            re-establish credentials. Review our{" "}
             <Link to="/rules" className="font-semibold text-electric hover:underline">
               Official Server Rules
             </Link>{" "}

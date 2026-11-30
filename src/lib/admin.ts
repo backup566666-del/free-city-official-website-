@@ -1,5 +1,6 @@
 // Free City Administration Control Center — Shared RBAC, Types, and Navigation Schema.
 // Used cleanly across server API enforcement and Administration Control Center UI.
+import type { AccessibleProjectSummary } from "./projects";
 
 export type AdminSectionId =
   | "overview"
@@ -383,6 +384,7 @@ export type AdminAccountStatus = "active" | "suspended" | "revoked";
 
 export type AdminRosterRecord = {
   uid: string;
+  projectId?: string;
   email: string;
   username: string;
   displayName: string;
@@ -407,6 +409,10 @@ export type AdminCallerContext = {
   displayName: string;
   avatarUrl: string | null;
   isDesignatedOwner: boolean;
+  isProjectOwner?: boolean;
+  projectId?: string;
+  projectName?: string;
+  accessibleProjects?: AccessibleProjectSummary[];
   isAuthorizedAdmin: boolean;
   role: AdminRoleKey;
   roleLabel: string;

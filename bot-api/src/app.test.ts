@@ -11,8 +11,8 @@ function createMemoryStore(
 ): MemberStore {
   const rows = new Map<string, BotMemberRecord>(Object.entries(initial));
   return {
-    projectId: "noble-leaf-h6gf7",
-    databaseId: "ai-studio-freecitystoryhub-75daf172-0771-4b13-b98e-6d290b3665fb",
+    projectId: "gen-lang-client-0996936501",
+    databaseId: "ai-studio-freecityofficial-22368aa9-6f38-41ed-9166-6aaa1378b2ef",
     async ping() {
       if (failPing) throw new Error("Firestore unavailable");
     },
@@ -86,7 +86,7 @@ test("GET /health rejects missing or wrong x-api-key and succeeds with valid key
       };
       assert.equal(body.ok, true);
       assert.equal(body.firestore.connected, true);
-      assert.equal(body.firestore.projectId, "noble-leaf-h6gf7");
+      assert.equal(body.firestore.projectId, "gen-lang-client-0996936501");
     },
   );
 });

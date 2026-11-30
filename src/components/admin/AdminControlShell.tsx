@@ -308,6 +308,17 @@ export function AdminControlShell({
               </div>
             </div>
 
+            {caller.isDesignatedOwner && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-10 shrink-0 whitespace-nowrap border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10"
+              >
+                <Link to="/project-team">Project Team</Link>
+              </Button>
+            )}
+
             <Button asChild variant="glass" size="sm" className="h-10 shrink-0 whitespace-nowrap">
               <Link to="/dashboard">Member Portal</Link>
             </Button>
