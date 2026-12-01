@@ -136,7 +136,12 @@ function DiscordCallback() {
       try {
         const result = await completeDiscordOAuth(currentUser, code, state);
         if (!active) return;
-        await queryClient.invalidateQueries({ queryKey: ["discord-connection", currentUser.uid] });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["discord-connection", currentUser.uid] }),
+          queryClient.invalidateQueries({ queryKey: ["player-identity", currentUser.uid] }),
+          queryClient.invalidateQueries({ queryKey: ["member-identity", currentUser.uid] }),
+          queryClient.invalidateQueries({ queryKey: ["rbac-me", currentUser.uid] }),
+        ]);
         setPhase({
           kind: "done",
           message:

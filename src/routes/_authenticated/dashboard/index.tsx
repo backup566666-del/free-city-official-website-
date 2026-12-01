@@ -36,7 +36,7 @@ import { Button } from "@/components/ui/button";
 import { profileInitials, useMemberProfile } from "@/hooks/use-member-profile";
 import { fetchAdminMe } from "@/lib/admin-client";
 import { resolveMemberIdentity } from "@/lib/badges";
-import { startDiscordOAuth } from "@/lib/discord-client";
+import { fetchDiscordConnectionFromApi, startDiscordOAuth } from "@/lib/discord-client";
 import {
   auth,
   fetchDiscordConnection,
@@ -84,13 +84,23 @@ function DashboardHome() {
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", user.uid],
     enabled: isVerified,
-    queryFn: () => fetchDiscordConnection(user.uid),
+    queryFn: async () => {
+      const dbConn = await fetchDiscordConnection(user.uid).catch(() => null);
+      if (dbConn?.discordUserId) return dbConn;
+      const apiRes = await fetchDiscordConnectionFromApi(user);
+      return apiRes?.connection ?? dbConn;
+    },
   });
 
   const playerIdentityQuery = useQuery({
     queryKey: ["player-identity", user.uid],
     enabled: isVerified,
-    queryFn: () => fetchMemberPlayerIdentity(user.uid),
+    queryFn: async () => {
+      const dbIdentity = await fetchMemberPlayerIdentity(user.uid).catch(() => null);
+      if (dbIdentity?.freeCityPlayerId) return dbIdentity;
+      const apiRes = await fetchDiscordConnectionFromApi(user);
+      return apiRes?.identity ?? dbIdentity;
+    },
   });
 
   const applicationsQuery = useQuery({

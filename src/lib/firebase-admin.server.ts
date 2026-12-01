@@ -664,6 +664,12 @@ export async function firestoreDeleteDocWithUserToken(
   return res.ok || res.status === 404;
 }
 
+const runtimeBootstrappedUids = new Set<string>();
+
+export function resetAuthBootstrapMemoryForTests(): void {
+  runtimeBootstrappedUids.clear();
+}
+
 export async function bootstrapAuthUserRecords(params: {
   user: VerifiedFirebaseUser;
   fullName?: string;
@@ -674,18 +680,22 @@ export async function bootstrapAuthUserRecords(params: {
   identityPersisted: boolean;
   freeCityPlayerId: string;
   isPermanent: boolean;
+  isNewUser: boolean;
 }> {
   const provisionalId =
     formatProvisionalPlayerId(params.user.uid) ||
     `FC-UID-${params.user.uid.slice(0, 12).toUpperCase()}`;
   const adminReady = await isFirestoreAdminConfigured();
   if (!adminReady) {
+    const isNewUser = !runtimeBootstrappedUids.has(params.user.uid);
+    runtimeBootstrappedUids.add(params.user.uid);
     return {
       firestoreAdminConfigured: false,
       profilePersisted: false,
       identityPersisted: false,
       freeCityPlayerId: provisionalId,
       isPermanent: false,
+      isNewUser,
     };
   }
 
@@ -694,6 +704,7 @@ export async function bootstrapAuthUserRecords(params: {
   const cleanName = params.fullName?.trim().slice(0, 120);
   const cleanAvatar = params.avatarUrl?.trim().slice(0, 1000);
 
+  let isNewUser = false;
   let profilePersisted = false;
   try {
     const existingProfile = await firestoreGetDoc<Record<string, unknown>>(
@@ -701,6 +712,10 @@ export async function bootstrapAuthUserRecords(params: {
       params.user.uid,
     );
     if (!existingProfile) {
+      if (!runtimeBootstrappedUids.has(params.user.uid)) {
+        isNewUser = true;
+      }
+      runtimeBootstrappedUids.add(params.user.uid);
       await firestoreSetDoc("users", params.user.uid, {
         uid: params.user.uid,
         email: cleanEmail,
@@ -719,6 +734,7 @@ export async function bootstrapAuthUserRecords(params: {
         updatedAt: nowIso,
       });
     } else {
+      runtimeBootstrappedUids.add(params.user.uid);
       const nextProfile: Record<string, unknown> = {
         ...existingProfile,
         uid: params.user.uid,
@@ -778,6 +794,7 @@ export async function bootstrapAuthUserRecords(params: {
     identityPersisted,
     freeCityPlayerId,
     isPermanent,
+    isNewUser,
   };
 }
 

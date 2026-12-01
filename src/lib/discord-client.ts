@@ -1,5 +1,6 @@
 import type { User } from "firebase/auth";
-import type { BotSyncStatus } from "./firebase";
+import type { BotSyncStatus, DiscordConnectionDoc } from "./firebase";
+import type { PlayerIdentityRecord } from "./topup-system";
 
 const API_ORIGIN =
   (import.meta.env["VITE_DISCORD_API_ORIGIN"] as string | undefined)?.trim().replace(/\/+$/, "") ??
@@ -84,6 +85,26 @@ export type IntegrationStatusResponse = {
   guildConfigured: boolean;
   firestoreAdminConfigured: boolean;
 };
+
+export type DiscordConnectionApiResponse = {
+  ok: true;
+  linked: boolean;
+  connection: DiscordConnectionDoc | null;
+  identity: PlayerIdentityRecord | null;
+};
+
+export async function fetchDiscordConnectionFromApi(
+  user: User,
+): Promise<DiscordConnectionApiResponse | null> {
+  if (!user || typeof user.getIdToken !== "function") return null;
+  try {
+    return await authedJsonRequest<DiscordConnectionApiResponse>(user, "/api/discord/connection", {
+      method: "GET",
+    });
+  } catch {
+    return null;
+  }
+}
 
 export async function fetchIntegrationStatus(
   user: User,

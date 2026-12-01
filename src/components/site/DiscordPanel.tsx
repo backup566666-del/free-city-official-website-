@@ -9,6 +9,7 @@ import { DISCORD_OAUTH_MESSAGE_TYPE } from "@/lib/discord";
 import {
   completeDiscordOAuth,
   disconnectDiscordAccount,
+  fetchDiscordConnectionFromApi,
   startDiscordOAuth,
   syncDiscordConnection,
 } from "@/lib/discord-client";
@@ -102,7 +103,14 @@ export function DiscordPanel({
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", userId],
     enabled: emailVerified,
-    queryFn: () => fetchDiscordConnection(userId),
+    queryFn: async () => {
+      const dbConn = await fetchDiscordConnection(userId).catch(() => null);
+      if (dbConn?.discordUserId) return dbConn;
+      const currentUser = auth.currentUser;
+      if (!currentUser) return dbConn;
+      const apiRes = await fetchDiscordConnectionFromApi(currentUser);
+      return apiRes?.connection ?? dbConn;
+    },
   });
 
   useEffect(() => {
@@ -259,7 +267,10 @@ export function DiscordPanel({
     setBusyAction("sync");
     try {
       const result = await syncDiscordConnection(currentUser);
-      await queryClient.invalidateQueries({ queryKey: ["discord-connection", userId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["discord-connection", userId] }),
+        queryClient.invalidateQueries({ queryKey: ["player-identity", userId] }),
+      ]);
       if (result.botSyncStatus === "synced") {
         toast.success("Discord profile and community stats updated.");
       } else {
@@ -278,7 +289,10 @@ export function DiscordPanel({
     setBusyAction("disconnect");
     try {
       await disconnectDiscordAccount(currentUser);
-      await queryClient.invalidateQueries({ queryKey: ["discord-connection", userId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["discord-connection", userId] }),
+        queryClient.invalidateQueries({ queryKey: ["player-identity", userId] }),
+      ]);
       toast.success("Discord account disconnected.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not disconnect Discord.");

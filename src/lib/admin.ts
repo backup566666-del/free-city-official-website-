@@ -440,6 +440,7 @@ export const RESTRICTED_FEATURE_OPTIONS = [
 
 export type MemberGovernanceRecord = {
   userId: string;
+  projectId?: string;
   username?: string;
   inGameId?: string;
   memberCategory: MemberCategory;
@@ -515,6 +516,7 @@ export type DisciplinaryNotificationDispatch = {
 
 export type DisciplinaryRecord = {
   recordId: string;
+  projectId?: string;
   targetUid: string;
   targetDisplayName: string;
   targetEmail: string;
@@ -545,6 +547,7 @@ export type ModerationTargetType = "post" | "comment" | "account";
 
 export type ModerationReport = {
   reportId: string;
+  projectId?: string;
   targetType: ModerationTargetType;
   targetId: string;
   targetUid?: string;
@@ -580,6 +583,7 @@ export type AdminRequestStatus = "pending" | "under_review" | "approved" | "reje
 
 export type AdminRequestItem = {
   requestId: string;
+  projectId?: string;
   category: AdminRequestCategory;
   title: string;
   details: string;
@@ -601,6 +605,7 @@ export type AdminRequestItem = {
 
 export type MemberAdminNote = {
   noteId: string;
+  projectId?: string;
   targetUid: string;
   authorUid: string;
   authorEmail: string;
@@ -612,6 +617,7 @@ export type MemberAdminNote = {
 
 export type MemberNotification = {
   notificationId: string;
+  projectId?: string;
   userId: string;
   kind: "disciplinary" | "appeal" | "citizen" | "refund" | "admin_notice" | "system";
   title: string;
@@ -623,6 +629,7 @@ export type MemberNotification = {
 
 export type CommunicationTemplate = {
   templateId: string;
+  projectId?: string;
   name: string;
   category: "disciplinary" | "receipt" | "appeal" | "citizen" | "announcement";
   subject: string;
@@ -633,6 +640,7 @@ export type CommunicationTemplate = {
 
 export type CommunicationLog = {
   commId: string;
+  projectId?: string;
   recipientEmail: string;
   recipientUid?: string;
   subject: string;
@@ -660,6 +668,7 @@ export type EmailTransportStatus = {
 
 export type AdminAuditLogRecord = {
   logId: string;
+  projectId?: string;
   source: "admin_control" | "topup_ledger";
   action: string;
   actorUid: string;

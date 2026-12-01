@@ -10,6 +10,7 @@ import {
   type MembershipResult,
 } from "./discord";
 import type { BotSyncStatus } from "./firebase";
+import * as firebaseAdmin from "./firebase-admin.server";
 import {
   firestoreDeleteDoc,
   firestoreFindConnectionByDiscordUserId,
@@ -83,6 +84,64 @@ type StoredDiscordConnection = {
   connectedAt: string;
   updatedAt: string;
 };
+
+const runtimeDiscordConnections = new Map<string, StoredDiscordConnection>();
+const runtimeDiscordOAuthTokens = new Map<string, StoredOAuthTokens>();
+const runtimePlayerIdentities = new Map<string, PlayerIdentityRecord>();
+
+export function resetDiscordRuntimeMemoryForTests(): void {
+  runtimeDiscordConnections.clear();
+  runtimeDiscordOAuthTokens.clear();
+  runtimePlayerIdentities.clear();
+}
+
+async function readDiscordConnectionDoc(
+  userId: string,
+  adminReady: boolean,
+  userIdToken?: string | null,
+): Promise<StoredDiscordConnection | null> {
+  if (adminReady) {
+    return firestoreGetDoc<StoredDiscordConnection>("discordConnections", userId);
+  }
+  const mem = runtimeDiscordConnections.get(userId);
+  if (mem) return structuredClone(mem);
+  if (userIdToken && typeof firebaseAdmin.firestoreGetDocWithUserToken === "function") {
+    return firebaseAdmin
+      .firestoreGetDocWithUserToken<StoredDiscordConnection>(
+        "discordConnections",
+        userId,
+        userIdToken,
+      )
+      .catch(() => null);
+  }
+  return null;
+}
+
+async function writeDiscordConnectionDoc(
+  userId: string,
+  data: StoredDiscordConnection,
+  adminReady: boolean,
+): Promise<void> {
+  runtimeDiscordConnections.set(userId, structuredClone(data));
+  if (adminReady) {
+    await firestoreSetDoc("discordConnections", userId, data);
+  }
+}
+
+async function findDiscordConnectionOwner(
+  discordUserId: string,
+  adminReady: boolean,
+): Promise<{ userId: string } | null> {
+  if (adminReady) {
+    return firestoreFindConnectionByDiscordUserId(discordUserId);
+  }
+  for (const conn of runtimeDiscordConnections.values()) {
+    if (conn.discordUserId === discordUserId) {
+      return { userId: conn.userId };
+    }
+  }
+  return null;
+}
 
 export function discordEnv() {
   const clientId = (process.env["DISCORD_CLIENT_ID"] ?? "").trim();
@@ -340,18 +399,36 @@ export async function saveOAuthTokens(
     expiresAt: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
     updatedAt: now,
   };
-  await firestoreSetDoc("discordOAuthTokens", userId, doc);
+  runtimeDiscordOAuthTokens.set(userId, structuredClone(doc));
+  if (await isFirestoreAdminConfigured()) {
+    await firestoreSetDoc("discordOAuthTokens", userId, doc);
+  }
 }
 
-async function getValidAccessToken(userId: string): Promise<string | null> {
-  const row = await firestoreGetDoc<StoredOAuthTokens>("discordOAuthTokens", userId);
+async function clearOAuthTokens(userId: string, adminReady: boolean): Promise<void> {
+  runtimeDiscordOAuthTokens.delete(userId);
+  if (adminReady) {
+    await firestoreDeleteDoc("discordOAuthTokens", userId).catch(() => undefined);
+  }
+}
+
+async function getValidAccessToken(userId: string, adminReady: boolean): Promise<string | null> {
+  const row = adminReady
+    ? await firestoreGetDoc<StoredOAuthTokens>("discordOAuthTokens", userId)
+    : (runtimeDiscordOAuthTokens.get(userId) ?? null);
   if (!row || !row.accessToken) return null;
   if (Date.parse(row.expiresAt) - Date.now() > 60_000) {
     return row.accessToken;
   }
-  if (!row.refreshToken) return null;
+  if (!row.refreshToken) {
+    await clearOAuthTokens(userId, adminReady);
+    return null;
+  }
   const refreshed = await refreshAccessToken(row.refreshToken);
-  if (!refreshed.ok) return null;
+  if (!refreshed.ok) {
+    await clearOAuthTokens(userId, adminReady);
+    return null;
+  }
   await saveOAuthTokens(userId, refreshed.data, row.refreshToken);
   return refreshed.data.access_token;
 }
@@ -477,15 +554,40 @@ export async function ensurePermanentPlayerIdentity(params: {
   const now = params.now ?? new Date().toISOString();
   const adminReady = await isFirestoreAdminConfigured();
   if (!adminReady) {
-    return {
+    const existingRuntime = runtimePlayerIdentities.get(params.userId);
+    if (
+      existingRuntime &&
+      existingRuntime.freeCityPlayerId &&
+      isValidFreeCityPlayerId(existingRuntime.freeCityPlayerId)
+    ) {
+      const preserved: PlayerIdentityRecord = {
+        ...existingRuntime,
+        discordUserId: existingRuntime.discordUserId || discordUserId,
+        ...(params.discordUsername ? { discordUsername: params.discordUsername } : {}),
+        locked: true,
+        updatedAt: now,
+      };
+      runtimePlayerIdentities.set(params.userId, structuredClone(preserved));
+      return preserved;
+    }
+
+    for (const row of runtimePlayerIdentities.values()) {
+      if (row.freeCityPlayerId === freeCityPlayerId && row.userId !== params.userId) {
+        throw new Error("This Free City Player ID is already permanently bound to another member.");
+      }
+    }
+
+    const runtimeRecord: PlayerIdentityRecord = {
       userId: params.userId,
       discordUserId,
       freeCityPlayerId,
       ...(params.discordUsername ? { discordUsername: params.discordUsername } : {}),
       locked: true,
-      createdAt: now,
+      createdAt: existingRuntime?.createdAt || now,
       updatedAt: now,
     };
+    runtimePlayerIdentities.set(params.userId, structuredClone(runtimeRecord));
+    return runtimeRecord;
   }
 
   const existing = await firestoreGetDoc<PlayerIdentityRecord>("playerIdentities", params.userId);
@@ -507,6 +609,7 @@ export async function ensurePermanentPlayerIdentity(params: {
       createdAt: existing.createdAt || now,
       updatedAt: now,
     };
+    runtimePlayerIdentities.set(params.userId, structuredClone(preserved));
     await firestoreSetDoc("playerIdentities", params.userId, preserved);
     return preserved;
   }
@@ -536,14 +639,29 @@ export async function ensurePermanentPlayerIdentity(params: {
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
+  runtimePlayerIdentities.set(params.userId, structuredClone(created));
   await firestoreSetDoc("playerIdentities", params.userId, created);
   return created;
 }
 
 export async function getMemberPermanentPlayerIdentity(
   userId: string,
+  userIdToken?: string | null,
 ): Promise<PlayerIdentityRecord | null> {
-  if (!(await isFirestoreAdminConfigured())) return null;
+  const adminReady = await isFirestoreAdminConfigured();
+  if (!adminReady) {
+    const runtimeIdentity = runtimePlayerIdentities.get(userId);
+    if (runtimeIdentity?.freeCityPlayerId) return structuredClone(runtimeIdentity);
+    const runtimeConn = await readDiscordConnectionDoc(userId, false, userIdToken);
+    if (runtimeConn?.discordUserId) {
+      return ensurePermanentPlayerIdentity({
+        userId,
+        discordUserId: runtimeConn.discordUserId,
+        discordUsername: runtimeConn.username,
+      });
+    }
+    return null;
+  }
   const identity = await firestoreGetDoc<PlayerIdentityRecord>("playerIdentities", userId);
   if (identity?.freeCityPlayerId) return identity;
   const conn = await firestoreGetDoc<StoredDiscordConnection>("discordConnections", userId);
@@ -557,10 +675,19 @@ export async function getMemberPermanentPlayerIdentity(
   return null;
 }
 
+export async function getMemberDiscordConnectionSummary(
+  userId: string,
+  userIdToken?: string | null,
+): Promise<StoredDiscordConnection | null> {
+  const adminReady = await isFirestoreAdminConfigured();
+  return readDiscordConnectionDoc(userId, adminReady, userIdToken);
+}
+
 export async function completeMemberDiscordLink(params: {
   userId: string;
   code: string;
   state: string;
+  userIdToken?: string | null;
 }): Promise<
   | { ok: true; botSyncStatus: BotSyncStatus; freeCityPlayerId: string; message?: string }
   | { ok: false; status: number; message: string }
@@ -598,7 +725,8 @@ export async function completeMemberDiscordLink(params: {
     return { ok: false, status: 502, message: "Could not load your Discord account profile." };
   }
 
-  const existingOwner = await firestoreFindConnectionByDiscordUserId(discordUser.id);
+  const adminReady = await isFirestoreAdminConfigured();
+  const existingOwner = await findDiscordConnectionOwner(discordUser.id, adminReady);
   if (existingOwner && existingOwner.userId !== params.userId) {
     await revokeToken(tokens.data.access_token);
     return {
@@ -608,9 +736,10 @@ export async function completeMemberDiscordLink(params: {
     };
   }
 
-  const existingConnection = await firestoreGetDoc<StoredDiscordConnection>(
-    "discordConnections",
+  const existingConnection = await readDiscordConnectionDoc(
     params.userId,
+    adminReady,
+    params.userIdToken,
   );
   const membership = guildId
     ? await fetchOwnGuildMembership(tokens.data.access_token, guildId)
@@ -629,7 +758,7 @@ export async function completeMemberDiscordLink(params: {
     now,
   });
 
-  await firestoreSetDoc("discordConnections", params.userId, merged);
+  await writeDiscordConnectionDoc(params.userId, merged, adminReady);
   const identity = await ensurePermanentPlayerIdentity({
     userId: params.userId,
     discordUserId: discordUser.id,
@@ -647,17 +776,19 @@ export async function completeMemberDiscordLink(params: {
 
 export async function syncMemberDiscordAndBot(
   userId: string,
+  userIdToken?: string | null,
 ): Promise<
   | { ok: true; botSyncStatus: BotSyncStatus; freeCityPlayerId?: string; message?: string }
   | { ok: false; status: number; message: string }
 > {
-  const existing = await firestoreGetDoc<StoredDiscordConnection>("discordConnections", userId);
+  const adminReady = await isFirestoreAdminConfigured();
+  const existing = await readDiscordConnectionDoc(userId, adminReady, userIdToken);
   if (!existing || !existing.discordUserId) {
     return { ok: false, status: 404, message: "Connect your Discord account first." };
   }
 
   const { guildId } = discordEnv();
-  const accessToken = await getValidAccessToken(userId);
+  const accessToken = await getValidAccessToken(userId, adminReady);
   let discordUser: DiscordUser | undefined;
   let membership: MembershipResult | undefined;
 
@@ -666,7 +797,7 @@ export async function syncMemberDiscordAndBot(
     if (guildId) {
       membership = await fetchOwnGuildMembership(accessToken, guildId);
     }
-  } else if (guildId) {
+  } else {
     membership = { kind: "reconnect_required" };
   }
 
@@ -682,7 +813,7 @@ export async function syncMemberDiscordAndBot(
     now,
   });
 
-  await firestoreSetDoc("discordConnections", userId, merged);
+  await writeDiscordConnectionDoc(userId, merged, adminReady);
   const identity = await ensurePermanentPlayerIdentity({
     userId,
     discordUserId: merged.discordUserId,
@@ -699,12 +830,19 @@ export async function syncMemberDiscordAndBot(
 }
 
 export async function disconnectMemberDiscord(userId: string): Promise<void> {
-  const tokenRow = await firestoreGetDoc<StoredOAuthTokens>("discordOAuthTokens", userId);
+  const adminReady = await isFirestoreAdminConfigured();
+  const tokenRow = adminReady
+    ? await firestoreGetDoc<StoredOAuthTokens>("discordOAuthTokens", userId)
+    : (runtimeDiscordOAuthTokens.get(userId) ?? null);
   if (tokenRow) {
     await revokeToken(tokenRow.refreshToken ?? tokenRow.accessToken);
   }
-  await Promise.all([
-    firestoreDeleteDoc("discordOAuthTokens", userId),
-    firestoreDeleteDoc("discordConnections", userId),
-  ]);
+  runtimeDiscordOAuthTokens.delete(userId);
+  runtimeDiscordConnections.delete(userId);
+  if (adminReady) {
+    await Promise.all([
+      firestoreDeleteDoc("discordOAuthTokens", userId),
+      firestoreDeleteDoc("discordConnections", userId),
+    ]);
+  }
 }

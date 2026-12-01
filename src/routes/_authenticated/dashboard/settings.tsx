@@ -91,7 +91,20 @@ function SettingsPage() {
             <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
               Sign-in Method
             </dt>
-            <dd className="mt-2 text-foreground">Signed in with Google</dd>
+            <dd className="mt-2 text-foreground">
+              {(() => {
+                const providers = (user.providerData ?? [])
+                  .map((p) => {
+                    if (p.providerId === "google.com") return "Google";
+                    if (p.providerId === "password") return "Email & Password";
+                    return p.providerId;
+                  })
+                  .filter(Boolean);
+                return providers.length > 0
+                  ? `Signed in with ${Array.from(new Set(providers)).join(" + ")}`
+                  : "Verified Free City Account";
+              })()}
+            </dd>
           </div>
           <div className="rounded-2xl border border-glass-border p-5">
             <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">

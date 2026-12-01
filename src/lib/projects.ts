@@ -63,12 +63,8 @@ export function buildScopedDocId(projectId: string, docId: string): string {
   return `${cleanProjectId}__${docId}`;
 }
 
-export function matchesProjectScope(
-  recordProjectId: unknown,
-  targetProjectId: string,
-): boolean {
-  const normalizedTarget =
-    sanitizeProjectId(targetProjectId) ?? DEFAULT_PROJECT_ID;
+export function matchesProjectScope(recordProjectId: unknown, targetProjectId: string): boolean {
+  const normalizedTarget = sanitizeProjectId(targetProjectId) ?? DEFAULT_PROJECT_ID;
   const normalizedRecord =
     typeof recordProjectId === "string" && recordProjectId.trim()
       ? (sanitizeProjectId(recordProjectId) ?? DEFAULT_PROJECT_ID)

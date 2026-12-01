@@ -220,7 +220,8 @@ export function TopUpCheckoutModal({
     initialTransaction,
   );
 
-  const recordedDiscordId = initialTransaction?.discordUserId ?? linkedDiscordUserId;
+  const recordedDiscordId =
+    activeTransaction?.discordUserId ?? initialTransaction?.discordUserId ?? linkedDiscordUserId;
   const resolvedIdentity = resolvePaymentPlayerId({
     freeCityPlayerId: activeTransaction?.freeCityPlayerId ?? freeCityPlayerId,
     discordUserId: activeTransaction?.discordUserId ?? recordedDiscordId,
@@ -244,10 +245,22 @@ export function TopUpCheckoutModal({
     } else {
       const preferredIdentifier = defaultPlayerIdentifier || resolvedFreeCityPlayerId || "";
       if (preferredIdentifier) {
-        setPlayerIdentifier((curr) => curr || preferredIdentifier);
+        setPlayerIdentifier((curr) => {
+          if (!curr) return preferredIdentifier;
+          if (isPermanentFreeCityId && /^FC-UID-/i.test(curr) && preferredIdentifier !== curr) {
+            return preferredIdentifier;
+          }
+          return curr;
+        });
       }
     }
-  }, [open, initialTransaction, defaultPlayerIdentifier, resolvedFreeCityPlayerId]);
+  }, [
+    open,
+    initialTransaction,
+    defaultPlayerIdentifier,
+    resolvedFreeCityPlayerId,
+    isPermanentFreeCityId,
+  ]);
 
   useEffect(() => {
     if (

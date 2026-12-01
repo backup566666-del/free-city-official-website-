@@ -19,6 +19,12 @@ import {
 } from "./firebase-admin.server";
 import { TOP_UP_PACKAGES } from "./payments";
 import {
+  DEFAULT_PROJECT_ID,
+  buildScopedDocId,
+  matchesProjectScope,
+  sanitizeProjectId,
+} from "./projects";
+import {
   initiatePaystackRefund,
   listAllAdminPaymentTransactions,
   verifyPaystackTransaction,
@@ -71,32 +77,34 @@ const COL_FACTIONS = "factions";
 const COL_EVENTS = "events";
 
 // Runtime memory fallback (local dev / Vitest when Admin SDK credentials are unconfigured)
-let memPlatformSettings: PlatformAccountSettingsDoc | null = null;
-let memPlatformSecrets: Record<string, string> = {};
-let memWebsiteConfig: WebsiteConfigDoc | null = null;
-let memGameOpsConfig: GameOpsConfigDoc | null = null;
+type Scoped<T> = T & { projectId?: string };
 
-const memWithdrawals = new Map<string, BankWithdrawalRequest>();
-const memLedger = new Map<string, BankLedgerEntry>();
-const memWebsiteAnnouncements = new Map<string, WebsiteAnnouncement>();
-const memRoadmap = new Map<string, ProjectRoadmapItem>();
-const memTasks = new Map<string, ProjectTaskItem>();
-const memBugs = new Map<string, ProjectBugReport>();
-const memFeatures = new Map<string, ProjectFeatureRequest>();
-const memReleases = new Map<string, ProjectReleaseRecord>();
-const memProjectAnnouncements = new Map<string, ProjectInternalAnnouncement>();
-const memProjectDocs = new Map<string, ProjectDocumentRecord>();
-const memProducts = new Map<string, StoreProductRecord>();
-const memGameUpdates = new Map<string, GameUpdateRecord>();
-const memSecurityAlerts = new Map<string, SecurityAlertRecord>();
-const memFactions = new Map<string, FactionRecord>();
+const memPlatformSettings = new Map<string, Scoped<PlatformAccountSettingsDoc>>();
+const memPlatformSecrets = new Map<string, Record<string, string>>();
+const memWebsiteConfig = new Map<string, Scoped<WebsiteConfigDoc>>();
+const memGameOpsConfig = new Map<string, Scoped<GameOpsConfigDoc>>();
+
+const memWithdrawals = new Map<string, Scoped<BankWithdrawalRequest>>();
+const memLedger = new Map<string, Scoped<BankLedgerEntry>>();
+const memWebsiteAnnouncements = new Map<string, Scoped<WebsiteAnnouncement>>();
+const memRoadmap = new Map<string, Scoped<ProjectRoadmapItem>>();
+const memTasks = new Map<string, Scoped<ProjectTaskItem>>();
+const memBugs = new Map<string, Scoped<ProjectBugReport>>();
+const memFeatures = new Map<string, Scoped<ProjectFeatureRequest>>();
+const memReleases = new Map<string, Scoped<ProjectReleaseRecord>>();
+const memProjectAnnouncements = new Map<string, Scoped<ProjectInternalAnnouncement>>();
+const memProjectDocs = new Map<string, Scoped<ProjectDocumentRecord>>();
+const memProducts = new Map<string, Scoped<StoreProductRecord>>();
+const memGameUpdates = new Map<string, Scoped<GameUpdateRecord>>();
+const memSecurityAlerts = new Map<string, Scoped<SecurityAlertRecord>>();
+const memFactions = new Map<string, Scoped<FactionRecord>>();
 const memEvents = new Map<string, Record<string, unknown>>();
 
 export function resetProjectTeamRuntimeMemoryForTests(): void {
-  memPlatformSettings = null;
-  memPlatformSecrets = {};
-  memWebsiteConfig = null;
-  memGameOpsConfig = null;
+  memPlatformSettings.clear();
+  memPlatformSecrets.clear();
+  memWebsiteConfig.clear();
+  memGameOpsConfig.clear();
   memWithdrawals.clear();
   memLedger.clear();
   memWebsiteAnnouncements.clear();
@@ -125,18 +133,22 @@ function makePtId(prefix: string, seed: string): string {
 async function readPtSingleton<T extends Record<string, unknown>>(
   collection: string,
   docId: string,
-  memValue: T | null,
+  memMap: Map<string, T>,
+  projectId: string,
   userToken?: string | null,
 ): Promise<T | null> {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
+  const scopedDocId = buildScopedDocId(cleanProjectId, docId);
   if (await isFirestoreAdminConfigured()) {
-    const dbDoc = await firestoreGetDoc<T>(collection, docId).catch(() => null);
+    const dbDoc = await firestoreGetDoc<T>(collection, scopedDocId).catch(() => null);
     if (dbDoc) return dbDoc;
   } else if (userToken) {
-    const dbDoc = await firestoreGetDocWithUserToken<T>(collection, docId, userToken).catch(
+    const dbDoc = await firestoreGetDocWithUserToken<T>(collection, scopedDocId, userToken).catch(
       () => null,
     );
     if (dbDoc) return dbDoc;
   }
+  const memValue = memMap.get(cleanProjectId);
   return memValue ? structuredClone(memValue) : null;
 }
 
@@ -144,12 +156,20 @@ async function writePtSingleton<T extends Record<string, unknown>>(
   collection: string,
   docId: string,
   data: T,
+  memMap: Map<string, T>,
+  projectId: string,
   userToken?: string | null,
 ): Promise<void> {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
+  const scopedDocId = buildScopedDocId(cleanProjectId, docId);
+  const payload = { ...data, projectId: cleanProjectId };
+  memMap.set(cleanProjectId, structuredClone(payload));
   if (await isFirestoreAdminConfigured()) {
-    await firestoreSetDoc(collection, docId, data).catch(() => undefined);
+    await firestoreSetDoc(collection, scopedDocId, payload).catch(() => undefined);
   } else if (userToken) {
-    await firestoreSetDocWithUserToken(collection, docId, data, userToken).catch(() => false);
+    await firestoreSetDocWithUserToken(collection, scopedDocId, payload, userToken).catch(
+      () => false,
+    );
   }
 }
 
@@ -187,7 +207,9 @@ async function listPtCollection<T extends Record<string, unknown>>(
   memMap: Map<string, T>,
   idField: keyof T | "id",
   userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
 ): Promise<T[]> {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const byId = new Map<string, T>();
   if (await isFirestoreAdminConfigured()) {
     const rows = await firestoreListDocs<T>(collection, 200).catch(() => []);
@@ -207,7 +229,9 @@ async function listPtCollection<T extends Record<string, unknown>>(
   for (const [k, v] of memMap.entries()) {
     if (!byId.has(k)) byId.set(k, structuredClone(v));
   }
-  return Array.from(byId.values());
+  return Array.from(byId.values()).filter((item) =>
+    matchesProjectScope((item as { projectId?: unknown }).projectId, cleanProjectId),
+  );
 }
 
 // ---------- Default Configuration Factories ----------
@@ -354,20 +378,33 @@ function defaultGameOpsConfig(): GameOpsConfigDoc {
 
 // ---------- Module B: Accounts ----------
 export async function listProjectTeamAccounts(params: {
+  caller?: VerifiedFirebaseUser | null;
   search?: string;
   status?: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<ProjectTeamAccountRecord[]> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const effectiveCaller: VerifiedFirebaseUser = params.caller ?? {
+    uid: "system",
+    email: "system@freecity.org",
+    emailVerified: true,
+    name: "System",
+  };
   const [membersRes, roles, assignments] = await Promise.all([
-    listAdminMembers({
-      search: params.search,
-      accountStatus: params.status,
-      page: 1,
-      pageSize: 100,
-      userToken: params.userToken,
-    }).catch(() => ({ members: [] })),
-    listAllRbacRoles(params.userToken),
-    listAllRbacAssignments(params.userToken),
+    cleanProjectId === DEFAULT_PROJECT_ID
+      ? listAdminMembers({
+          caller: effectiveCaller,
+          userIdToken: params.userToken,
+          search: params.search,
+          accountStatus: params.status,
+          page: 1,
+          pageSize: 100,
+          projectId: cleanProjectId,
+        }).catch(() => ({ members: [] }))
+      : Promise.resolve({ members: [] }),
+    listAllRbacRoles(params.userToken, cleanProjectId),
+    listAllRbacAssignments(params.userToken, cleanProjectId),
   ]);
 
   const roleMap = new Map(roles.map((r) => [r.roleId, r]));
@@ -413,7 +450,7 @@ export async function listProjectTeamAccounts(params: {
     };
   });
 
-  // Also ensure any RBAC-assigned user not yet present in users collection shows cleanly
+  // Also ensure any RBAC-assigned user for this project not yet present in members shows cleanly
   const seenUids = new Set(rows.map((r) => r.uid));
   for (const assign of assignments) {
     if (seenUids.has(assign.uid)) continue;
@@ -430,6 +467,10 @@ export async function listProjectTeamAccounts(params: {
     ) {
       continue;
     }
+    const derivedStatus = assign.status === "active" ? "active" : "suspended";
+    if (params.status && params.status !== "all" && derivedStatus !== params.status) {
+      continue;
+    }
     rows.push({
       uid: assign.uid,
       email: assign.email,
@@ -438,7 +479,7 @@ export async function listProjectTeamAccounts(params: {
       emailVerified: true,
       createdAt: assign.updatedAt,
       lastLoginAt: null,
-      accountStatus: assign.status === "active" ? "active" : "suspended",
+      accountStatus: derivedStatus,
       restrictedFeatures: [],
       citizenStatus: "none",
       memberCategory: "staff",
@@ -460,37 +501,49 @@ export async function listProjectTeamAccounts(params: {
 // ---------- Module D: Platform Settings & Secrets ----------
 export async function getPlatformSettings(
   userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
 ): Promise<{ settings: PlatformAccountSettingsDoc; secretStatus: PlatformSecretStatus }> {
-  const stored = await readPtSingleton<PlatformAccountSettingsDoc>(
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
+  const stored = await readPtSingleton<Scoped<PlatformAccountSettingsDoc>>(
     COL_PLATFORM_SETTINGS,
     "main",
     memPlatformSettings,
+    cleanProjectId,
     userToken,
   );
-  const settings = stored ?? defaultPlatformSettings();
+  const settings = stored ?? {
+    ...defaultPlatformSettings(),
+    ...(cleanProjectId === DEFAULT_PROJECT_ID ? {} : { siteName: cleanProjectId }),
+  };
   const fbStatus = await getFirestoreAdminStatus();
   const storedSecrets = await readPtSingleton<Record<string, string>>(
     COL_PLATFORM_SECRETS,
     "main",
-    Object.keys(memPlatformSecrets).length > 0 ? memPlatformSecrets : null,
+    memPlatformSecrets,
+    cleanProjectId,
     userToken,
   );
 
   const secretStatus: PlatformSecretStatus = {
     paystackSecretConfigured: Boolean(
-      process.env.PAYSTACK_SECRET_KEY?.trim() || storedSecrets?.paystackSecretConfigured === "true",
+      (cleanProjectId === DEFAULT_PROJECT_ID && process.env.PAYSTACK_SECRET_KEY?.trim()) ||
+        storedSecrets?.paystackSecretConfigured === "true",
     ),
     paystackPublicConfigured: Boolean(
-      process.env.PAYSTACK_PUBLIC_KEY?.trim() || storedSecrets?.paystackPublicConfigured === "true",
+      (cleanProjectId === DEFAULT_PROJECT_ID && process.env.PAYSTACK_PUBLIC_KEY?.trim()) ||
+        storedSecrets?.paystackPublicConfigured === "true",
     ),
     discordBotTokenConfigured: Boolean(
-      discordEnv.botToken || storedSecrets?.discordBotTokenConfigured === "true",
+      (cleanProjectId === DEFAULT_PROJECT_ID && discordEnv.botToken) ||
+        storedSecrets?.discordBotTokenConfigured === "true",
     ),
     gmailOAuthConfigured: Boolean(
-      process.env.GMAIL_CLIENT_ID?.trim() || storedSecrets?.gmailOAuthConfigured === "true",
+      (cleanProjectId === DEFAULT_PROJECT_ID && process.env.GMAIL_CLIENT_ID?.trim()) ||
+        storedSecrets?.gmailOAuthConfigured === "true",
     ),
     geminiApiKeyConfigured: Boolean(
-      process.env.GEMINI_API_KEY?.trim() || storedSecrets?.geminiApiKeyConfigured === "true",
+      (cleanProjectId === DEFAULT_PROJECT_ID && process.env.GEMINI_API_KEY?.trim()) ||
+        storedSecrets?.geminiApiKeyConfigured === "true",
     ),
     firebaseAdminConfigured: fbStatus.configured,
     updatedAt: storedSecrets?.updatedAt ?? null,
@@ -508,21 +561,39 @@ export async function updatePlatformSettings(params: {
     smtpRelayKey?: string;
   };
   userToken?: string | null;
+  projectId?: string;
 }): Promise<{ settings: PlatformAccountSettingsDoc; secretStatus: PlatformSecretStatus }> {
-  const current = (await getPlatformSettings(params.userToken)).settings;
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const current = (await getPlatformSettings(params.userToken, cleanProjectId)).settings;
   const nowIso = new Date().toISOString();
-  const next: PlatformAccountSettingsDoc = {
+  const next: Scoped<PlatformAccountSettingsDoc> = {
     ...current,
     ...params.patch,
+    projectId: cleanProjectId,
     updatedAt: nowIso,
     updatedBy: params.actor.email,
   };
-  memPlatformSettings = structuredClone(next);
-  await writePtSingleton(COL_PLATFORM_SETTINGS, "main", next, params.userToken);
+  await writePtSingleton(
+    COL_PLATFORM_SETTINGS,
+    "main",
+    next,
+    memPlatformSettings,
+    cleanProjectId,
+    params.userToken,
+  );
 
   if (params.secretUpdates) {
+    const prevSecrets =
+      (await readPtSingleton<Record<string, string>>(
+        COL_PLATFORM_SECRETS,
+        "main",
+        memPlatformSecrets,
+        cleanProjectId,
+        params.userToken,
+      )) ?? {};
     const cleanSecrets: Record<string, string> = {
-      ...memPlatformSecrets,
+      ...prevSecrets,
+      projectId: cleanProjectId,
       updatedAt: nowIso,
     };
     if (params.secretUpdates.paystackWebhookSecret?.trim()) {
@@ -542,27 +613,98 @@ export async function updatePlatformSettings(params: {
         .digest("hex");
       cleanSecrets.gmailOAuthConfigured = "true";
     }
-    memPlatformSecrets = cleanSecrets;
-    await writePtSingleton(COL_PLATFORM_SECRETS, "main", cleanSecrets, params.userToken);
+    await writePtSingleton(
+      COL_PLATFORM_SECRETS,
+      "main",
+      cleanSecrets,
+      memPlatformSecrets,
+      cleanProjectId,
+      params.userToken,
+    );
   }
 
-  return getPlatformSettings(params.userToken);
+  return getPlatformSettings(params.userToken, cleanProjectId);
 }
 
 // ---------- Module E: Free City Bank ----------
-export async function getFreeCityBankSummary(userToken?: string | null) {
-  const [transactions, withdrawals, manualLedger] = await Promise.all([
+type NormalizedPtTx = {
+  reference: string;
+  userId: string;
+  userEmail: string;
+  productId: string;
+  productName: string;
+  productType: string;
+  amountMinor: number;
+  currency: string;
+  status: "success" | "pending" | "refunded" | "failed";
+  createdAt: string;
+  processedAt: string;
+  projectId?: string;
+};
+
+function normalizePaymentTx(raw: Record<string, unknown>): NormalizedPtTx {
+  const rawStatus = String(raw.status || "pending").toLowerCase();
+  const status: NormalizedPtTx["status"] =
+    rawStatus === "successful" || rawStatus === "success"
+      ? "success"
+      : rawStatus === "refunded"
+        ? "refunded"
+        : rawStatus === "failed"
+          ? "failed"
+          : "pending";
+  const userEmail = String(raw.email || raw.userEmail || "");
+  const productId = String(raw.packageId || raw.productId || "");
+  const productName = String(
+    raw.packageName || raw.productName || raw.packageId || "Store Order",
+  );
+  const productType = String(raw.catalogType || raw.productType || raw.itemType || "topup");
+  const createdAt = String(raw.createdAt || new Date().toISOString());
+  const processedAt = String(raw.verifiedAt || raw.paidAt || raw.processedAt || createdAt);
+
+  return {
+    reference: String(raw.reference || ""),
+    userId: String(raw.userId || ""),
+    userEmail,
+    productId,
+    productName,
+    productType,
+    amountMinor: Number(raw.amountMinor || 0),
+    currency: String(raw.currency || "NGN"),
+    status,
+    createdAt,
+    processedAt,
+    ...(typeof raw.projectId === "string" ? { projectId: raw.projectId } : {}),
+  };
+}
+
+export async function getFreeCityBankSummary(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+) {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
+  const [rawTransactions, withdrawals, manualLedger] = await Promise.all([
     listAllAdminPaymentTransactions(200)
       .then((res) => res.transactions)
       .catch(() => []),
-    listPtCollection<BankWithdrawalRequest>(
+    listPtCollection<Scoped<BankWithdrawalRequest>>(
       COL_BANK_WITHDRAWALS,
       memWithdrawals,
       "withdrawalId",
       userToken,
+      cleanProjectId,
     ),
-    listPtCollection<BankLedgerEntry>(COL_BANK_LEDGER, memLedger, "entryId", userToken),
+    listPtCollection<Scoped<BankLedgerEntry>>(
+      COL_BANK_LEDGER,
+      memLedger,
+      "entryId",
+      userToken,
+      cleanProjectId,
+    ),
   ]);
+
+  const transactions = rawTransactions
+    .map((tx) => normalizePaymentTx(tx as unknown as Record<string, unknown>))
+    .filter((tx) => matchesProjectScope(tx.projectId, cleanProjectId));
 
   let totalRevenueMinor = 0;
   let pendingPaymentsMinor = 0;
@@ -645,13 +787,16 @@ export async function createBankWithdrawalRequest(params: {
   accountNumberLast4: string;
   reason: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<BankWithdrawalRequest> {
   if (!Number.isFinite(params.amountMinor) || params.amountMinor <= 0) {
     throw new Error("Withdrawal amount must be greater than zero.");
   }
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const nowIso = new Date().toISOString();
   const withdrawalId = makePtId("wd", params.actor.uid);
-  const record: BankWithdrawalRequest = {
+  const record: Scoped<BankWithdrawalRequest> = {
+    projectId: cleanProjectId,
     withdrawalId,
     requestedByUid: params.actor.uid,
     requestedByEmail: params.actor.email,
@@ -677,19 +822,23 @@ export async function updateBankWithdrawalStatus(params: {
   withdrawalId: string;
   status: BankWithdrawalRequest["status"];
   userToken?: string | null;
+  projectId?: string;
 }): Promise<BankWithdrawalRequest> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const existing = (
-    await listPtCollection<BankWithdrawalRequest>(
+    await listPtCollection<Scoped<BankWithdrawalRequest>>(
       COL_BANK_WITHDRAWALS,
       memWithdrawals,
       "withdrawalId",
       params.userToken,
+      cleanProjectId,
     )
   ).find((w) => w.withdrawalId === params.withdrawalId);
   if (!existing) throw new Error("Withdrawal request not found.");
   const nowIso = new Date().toISOString();
-  const next: BankWithdrawalRequest = {
+  const next: Scoped<BankWithdrawalRequest> = {
     ...existing,
+    projectId: cleanProjectId,
     status: params.status,
     reviewedByEmail: params.actor.email,
     reviewedAt: nowIso,
@@ -725,17 +874,28 @@ export async function refundPaystackPayment(params: {
 }
 
 // ---------- Module F: Website Management & Announcements ----------
-export async function getWebsiteManagementState(userToken?: string | null): Promise<{
+export async function getWebsiteManagementState(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+): Promise<{
   config: WebsiteConfigDoc;
   announcements: WebsiteAnnouncement[];
 }> {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const [storedConfig, announcements] = await Promise.all([
-    readPtSingleton<WebsiteConfigDoc>(COL_WEBSITE_CONFIG, "main", memWebsiteConfig, userToken),
-    listPtCollection<WebsiteAnnouncement>(
+    readPtSingleton<Scoped<WebsiteConfigDoc>>(
+      COL_WEBSITE_CONFIG,
+      "main",
+      memWebsiteConfig,
+      cleanProjectId,
+      userToken,
+    ),
+    listPtCollection<Scoped<WebsiteAnnouncement>>(
       COL_WEBSITE_ANNOUNCEMENTS,
       memWebsiteAnnouncements,
       "announcementId",
       userToken,
+      cleanProjectId,
     ),
   ]);
   return {
@@ -748,16 +908,25 @@ export async function saveWebsiteConfig(params: {
   actor: VerifiedFirebaseUser;
   patch: Partial<WebsiteConfigDoc>;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<WebsiteConfigDoc> {
-  const current = (await getWebsiteManagementState(params.userToken)).config;
-  const next: WebsiteConfigDoc = {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const current = (await getWebsiteManagementState(params.userToken, cleanProjectId)).config;
+  const next: Scoped<WebsiteConfigDoc> = {
     ...current,
     ...params.patch,
+    projectId: cleanProjectId,
     updatedAt: new Date().toISOString(),
     updatedBy: params.actor.email,
   };
-  memWebsiteConfig = structuredClone(next);
-  await writePtSingleton(COL_WEBSITE_CONFIG, "main", next, params.userToken);
+  await writePtSingleton(
+    COL_WEBSITE_CONFIG,
+    "main",
+    next,
+    memWebsiteConfig,
+    cleanProjectId,
+    params.userToken,
+  );
   return next;
 }
 
@@ -773,19 +942,23 @@ export async function upsertWebsiteAnnouncement(params: {
   pinned: boolean;
   audience?: "public" | "citizens" | "all";
   userToken?: string | null;
+  projectId?: string;
 }): Promise<WebsiteAnnouncement> {
-  const existingList = await listPtCollection<WebsiteAnnouncement>(
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const existingList = await listPtCollection<Scoped<WebsiteAnnouncement>>(
     COL_WEBSITE_ANNOUNCEMENTS,
     memWebsiteAnnouncements,
     "announcementId",
     params.userToken,
+    cleanProjectId,
   );
   const existing = params.announcementId
     ? existingList.find((a) => a.announcementId === params.announcementId)
     : undefined;
   const nowIso = new Date().toISOString();
   const announcementId = existing?.announcementId ?? makePtId("ann", params.title);
-  const record: WebsiteAnnouncement = {
+  const record: Scoped<WebsiteAnnouncement> = {
+    projectId: cleanProjectId,
     announcementId,
     tag: params.tag.trim().slice(0, 40) || "Announcement",
     title: params.title.trim().slice(0, 140),
@@ -812,7 +985,17 @@ export async function upsertWebsiteAnnouncement(params: {
 export async function deleteWebsiteAnnouncement(params: {
   announcementId: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<void> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const existing = await listPtCollection<Scoped<WebsiteAnnouncement>>(
+    COL_WEBSITE_ANNOUNCEMENTS,
+    memWebsiteAnnouncements,
+    "announcementId",
+    params.userToken,
+    cleanProjectId,
+  );
+  if (!existing.some((a) => a.announcementId === params.announcementId)) return;
   await deletePtDoc(
     COL_WEBSITE_ANNOUNCEMENTS,
     params.announcementId,
@@ -822,20 +1005,61 @@ export async function deleteWebsiteAnnouncement(params: {
 }
 
 // ---------- Module G: Project Management ----------
-export async function getProjectManagementWorkspace(userToken?: string | null) {
+export async function getProjectManagementWorkspace(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+) {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const [roadmap, tasks, bugs, features, releases, announcements, documents] = await Promise.all([
-    listPtCollection<ProjectRoadmapItem>(COL_ROADMAP, memRoadmap, "itemId", userToken),
-    listPtCollection<ProjectTaskItem>(COL_TASKS, memTasks, "taskId", userToken),
-    listPtCollection<ProjectBugReport>(COL_BUGS, memBugs, "bugId", userToken),
-    listPtCollection<ProjectFeatureRequest>(COL_FEATURES, memFeatures, "featureId", userToken),
-    listPtCollection<ProjectReleaseRecord>(COL_RELEASES, memReleases, "releaseId", userToken),
-    listPtCollection<ProjectInternalAnnouncement>(
+    listPtCollection<Scoped<ProjectRoadmapItem>>(
+      COL_ROADMAP,
+      memRoadmap,
+      "itemId",
+      userToken,
+      cleanProjectId,
+    ),
+    listPtCollection<Scoped<ProjectTaskItem>>(
+      COL_TASKS,
+      memTasks,
+      "taskId",
+      userToken,
+      cleanProjectId,
+    ),
+    listPtCollection<Scoped<ProjectBugReport>>(
+      COL_BUGS,
+      memBugs,
+      "bugId",
+      userToken,
+      cleanProjectId,
+    ),
+    listPtCollection<Scoped<ProjectFeatureRequest>>(
+      COL_FEATURES,
+      memFeatures,
+      "featureId",
+      userToken,
+      cleanProjectId,
+    ),
+    listPtCollection<Scoped<ProjectReleaseRecord>>(
+      COL_RELEASES,
+      memReleases,
+      "releaseId",
+      userToken,
+      cleanProjectId,
+    ),
+    listPtCollection<Scoped<ProjectInternalAnnouncement>>(
       COL_PROJECT_ANNOUNCEMENTS,
       memProjectAnnouncements,
       "announcementId",
       userToken,
+      cleanProjectId,
     ),
-    listPtCollection<ProjectDocumentRecord>(COL_PROJECT_DOCS, memProjectDocs, "docId", userToken),
+    listPtCollection<Scoped<ProjectDocumentRecord>>(
+      COL_PROJECT_DOCS,
+      memProjectDocs,
+      "docId",
+      userToken,
+      cleanProjectId,
+    ),
   ]);
   return {
     roadmap: roadmap.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
@@ -857,9 +1081,12 @@ export async function upsertProjectRoadmapItem(params: {
   status: ProjectRoadmapItem["status"];
   progressPct: number;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<ProjectRoadmapItem> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const itemId = params.itemId?.trim() || makePtId("road", params.title);
-  const record: ProjectRoadmapItem = {
+  const record: Scoped<ProjectRoadmapItem> = {
+    projectId: cleanProjectId,
     itemId,
     title: params.title.trim().slice(0, 140),
     quarter: params.quarter.trim().slice(0, 32),
@@ -883,15 +1110,24 @@ export async function upsertProjectTaskItem(params: {
   assigneeEmail?: string;
   dueDate?: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<ProjectTaskItem> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const existing = params.taskId
     ? (
-        await listPtCollection<ProjectTaskItem>(COL_TASKS, memTasks, "taskId", params.userToken)
+        await listPtCollection<Scoped<ProjectTaskItem>>(
+          COL_TASKS,
+          memTasks,
+          "taskId",
+          params.userToken,
+          cleanProjectId,
+        )
       ).find((t) => t.taskId === params.taskId)
     : undefined;
   const nowIso = new Date().toISOString();
   const taskId = existing?.taskId ?? makePtId("task", params.title);
-  const record: ProjectTaskItem = {
+  const record: Scoped<ProjectTaskItem> = {
+    projectId: cleanProjectId,
     taskId,
     title: params.title.trim().slice(0, 160),
     description: params.description.trim().slice(0, 1200),
@@ -910,34 +1146,106 @@ export async function deleteProjectEntity(params: {
   entity: "roadmap" | "task" | "bug" | "feature" | "release" | "announcement" | "document";
   id: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<void> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   switch (params.entity) {
-    case "roadmap":
-      await deletePtDoc(COL_ROADMAP, params.id, memRoadmap, params.userToken);
-      break;
-    case "task":
-      await deletePtDoc(COL_TASKS, params.id, memTasks, params.userToken);
-      break;
-    case "bug":
-      await deletePtDoc(COL_BUGS, params.id, memBugs, params.userToken);
-      break;
-    case "feature":
-      await deletePtDoc(COL_FEATURES, params.id, memFeatures, params.userToken);
-      break;
-    case "release":
-      await deletePtDoc(COL_RELEASES, params.id, memReleases, params.userToken);
-      break;
-    case "announcement":
-      await deletePtDoc(
-        COL_PROJECT_ANNOUNCEMENTS,
-        params.id,
-        memProjectAnnouncements,
+    case "roadmap": {
+      const items = await listPtCollection<Scoped<ProjectRoadmapItem>>(
+        COL_ROADMAP,
+        memRoadmap,
+        "itemId",
         params.userToken,
+        cleanProjectId,
       );
+      if (items.some((i) => i.itemId === params.id)) {
+        await deletePtDoc(COL_ROADMAP, params.id, memRoadmap, params.userToken);
+      }
       break;
-    case "document":
-      await deletePtDoc(COL_PROJECT_DOCS, params.id, memProjectDocs, params.userToken);
+    }
+    case "task": {
+      const items = await listPtCollection<Scoped<ProjectTaskItem>>(
+        COL_TASKS,
+        memTasks,
+        "taskId",
+        params.userToken,
+        cleanProjectId,
+      );
+      if (items.some((i) => i.taskId === params.id)) {
+        await deletePtDoc(COL_TASKS, params.id, memTasks, params.userToken);
+      }
       break;
+    }
+    case "bug": {
+      const items = await listPtCollection<Scoped<ProjectBugReport>>(
+        COL_BUGS,
+        memBugs,
+        "bugId",
+        params.userToken,
+        cleanProjectId,
+      );
+      if (items.some((i) => i.bugId === params.id)) {
+        await deletePtDoc(COL_BUGS, params.id, memBugs, params.userToken);
+      }
+      break;
+    }
+    case "feature": {
+      const items = await listPtCollection<Scoped<ProjectFeatureRequest>>(
+        COL_FEATURES,
+        memFeatures,
+        "featureId",
+        params.userToken,
+        cleanProjectId,
+      );
+      if (items.some((i) => i.featureId === params.id)) {
+        await deletePtDoc(COL_FEATURES, params.id, memFeatures, params.userToken);
+      }
+      break;
+    }
+    case "release": {
+      const items = await listPtCollection<Scoped<ProjectReleaseRecord>>(
+        COL_RELEASES,
+        memReleases,
+        "releaseId",
+        params.userToken,
+        cleanProjectId,
+      );
+      if (items.some((i) => i.releaseId === params.id)) {
+        await deletePtDoc(COL_RELEASES, params.id, memReleases, params.userToken);
+      }
+      break;
+    }
+    case "announcement": {
+      const items = await listPtCollection<Scoped<ProjectInternalAnnouncement>>(
+        COL_PROJECT_ANNOUNCEMENTS,
+        memProjectAnnouncements,
+        "announcementId",
+        params.userToken,
+        cleanProjectId,
+      );
+      if (items.some((i) => i.announcementId === params.id)) {
+        await deletePtDoc(
+          COL_PROJECT_ANNOUNCEMENTS,
+          params.id,
+          memProjectAnnouncements,
+          params.userToken,
+        );
+      }
+      break;
+    }
+    case "document": {
+      const items = await listPtCollection<Scoped<ProjectDocumentRecord>>(
+        COL_PROJECT_DOCS,
+        memProjectDocs,
+        "docId",
+        params.userToken,
+        cleanProjectId,
+      );
+      if (items.some((i) => i.docId === params.id)) {
+        await deletePtDoc(COL_PROJECT_DOCS, params.id, memProjectDocs, params.userToken);
+      }
+      break;
+    }
   }
 }
 
@@ -951,15 +1259,24 @@ export async function upsertProjectBugReport(params: {
   assigneeEmail?: string;
   notes: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<ProjectBugReport> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const existing = params.bugId
-    ? (await listPtCollection<ProjectBugReport>(COL_BUGS, memBugs, "bugId", params.userToken)).find(
-        (b) => b.bugId === params.bugId,
-      )
+    ? (
+        await listPtCollection<Scoped<ProjectBugReport>>(
+          COL_BUGS,
+          memBugs,
+          "bugId",
+          params.userToken,
+          cleanProjectId,
+        )
+      ).find((b) => b.bugId === params.bugId)
     : undefined;
   const nowIso = new Date().toISOString();
   const bugId = existing?.bugId ?? makePtId("bug", params.title);
-  const record: ProjectBugReport = {
+  const record: Scoped<ProjectBugReport> = {
+    projectId: cleanProjectId,
     bugId,
     title: params.title.trim().slice(0, 160),
     severity: params.severity,
@@ -983,20 +1300,24 @@ export async function upsertProjectFeatureRequest(params: {
   status: ProjectFeatureRequest["status"];
   votes?: number;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<ProjectFeatureRequest> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const existing = params.featureId
     ? (
-        await listPtCollection<ProjectFeatureRequest>(
+        await listPtCollection<Scoped<ProjectFeatureRequest>>(
           COL_FEATURES,
           memFeatures,
           "featureId",
           params.userToken,
+          cleanProjectId,
         )
       ).find((f) => f.featureId === params.featureId)
     : undefined;
   const nowIso = new Date().toISOString();
   const featureId = existing?.featureId ?? makePtId("feat", params.title);
-  const record: ProjectFeatureRequest = {
+  const record: Scoped<ProjectFeatureRequest> = {
+    projectId: cleanProjectId,
     featureId,
     title: params.title.trim().slice(0, 160),
     description: params.description.trim().slice(0, 1200),
@@ -1017,9 +1338,12 @@ export async function createProjectRelease(params: {
   notes: string;
   status: ProjectReleaseRecord["status"];
   userToken?: string | null;
+  projectId?: string;
 }): Promise<ProjectReleaseRecord> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const releaseId = makePtId("rel", params.version);
-  const record: ProjectReleaseRecord = {
+  const record: Scoped<ProjectReleaseRecord> = {
+    projectId: cleanProjectId,
     releaseId,
     version: params.version.trim().slice(0, 40),
     title: params.title.trim().slice(0, 140),
@@ -1037,9 +1361,12 @@ export async function createProjectInternalAnnouncement(params: {
   title: string;
   message: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<ProjectInternalAnnouncement> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const announcementId = makePtId("ptann", params.title);
-  const record: ProjectInternalAnnouncement = {
+  const record: Scoped<ProjectInternalAnnouncement> = {
+    projectId: cleanProjectId,
     announcementId,
     title: params.title.trim().slice(0, 140),
     message: params.message.trim().slice(0, 1500),
@@ -1063,9 +1390,12 @@ export async function upsertProjectDocument(params: {
   category: string;
   content: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<ProjectDocumentRecord> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const docId = params.docId?.trim() || makePtId("doc", params.title);
-  const record: ProjectDocumentRecord = {
+  const record: Scoped<ProjectDocumentRecord> = {
+    projectId: cleanProjectId,
     docId,
     title: params.title.trim().slice(0, 160),
     category: params.category.trim().slice(0, 60) || "Architecture",
@@ -1107,17 +1437,33 @@ function buildCatalogDefaults(): StoreProductRecord[] {
   return [...packs, ...vips];
 }
 
-export async function getProductsAndSales(userToken?: string | null) {
-  const [stored, transactions] = await Promise.all([
-    listPtCollection<StoreProductRecord>(COL_PRODUCTS, memProducts, "productId", userToken),
+export async function getProductsAndSales(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+) {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
+  const [stored, rawTransactions] = await Promise.all([
+    listPtCollection<Scoped<StoreProductRecord>>(
+      COL_PRODUCTS,
+      memProducts,
+      "productId",
+      userToken,
+      cleanProjectId,
+    ),
     listAllAdminPaymentTransactions(200)
       .then((res) => res.transactions)
       .catch(() => []),
   ]);
 
+  const transactions = rawTransactions
+    .map((tx) => normalizePaymentTx(tx as unknown as Record<string, unknown>))
+    .filter((tx) => matchesProjectScope(tx.projectId, cleanProjectId));
+
   const byId = new Map<string, StoreProductRecord>();
-  for (const def of buildCatalogDefaults()) {
-    byId.set(def.productId, def);
+  if (cleanProjectId === DEFAULT_PROJECT_ID) {
+    for (const def of buildCatalogDefaults()) {
+      byId.set(def.productId, def);
+    }
   }
   for (const p of stored) {
     byId.set(p.productId, p);
@@ -1170,9 +1516,12 @@ export async function upsertStoreProduct(params: {
   description: string;
   active: boolean;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<StoreProductRecord> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const productId = params.productId?.trim() || makePtId("prod", params.sku || params.name);
-  const record: StoreProductRecord = {
+  const record: Scoped<StoreProductRecord> = {
+    projectId: cleanProjectId,
     productId,
     sku: params.sku.trim().toUpperCase().slice(0, 48),
     name: params.name.trim().slice(0, 120),
@@ -1191,18 +1540,44 @@ export async function upsertStoreProduct(params: {
 export async function deleteStoreProduct(params: {
   productId: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<void> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const items = await listPtCollection<Scoped<StoreProductRecord>>(
+    COL_PRODUCTS,
+    memProducts,
+    "productId",
+    params.userToken,
+    cleanProjectId,
+  );
+  if (!items.some((p) => p.productId === params.productId)) return;
   await deletePtDoc(COL_PRODUCTS, params.productId, memProducts, params.userToken);
 }
 
 // ---------- Module I: Game Operations ----------
-export async function getGameOperationsState(userToken?: string | null): Promise<{
+export async function getGameOperationsState(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+): Promise<{
   config: GameOpsConfigDoc;
   updates: GameUpdateRecord[];
 }> {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const [stored, updates] = await Promise.all([
-    readPtSingleton<GameOpsConfigDoc>(COL_GAME_OPS, "server", memGameOpsConfig, userToken),
-    listPtCollection<GameUpdateRecord>(COL_GAME_UPDATES, memGameUpdates, "updateId", userToken),
+    readPtSingleton<Scoped<GameOpsConfigDoc>>(
+      COL_GAME_OPS,
+      "server",
+      memGameOpsConfig,
+      cleanProjectId,
+      userToken,
+    ),
+    listPtCollection<Scoped<GameUpdateRecord>>(
+      COL_GAME_UPDATES,
+      memGameUpdates,
+      "updateId",
+      userToken,
+      cleanProjectId,
+    ),
   ]);
   return {
     config: stored ?? defaultGameOpsConfig(),
@@ -1214,16 +1589,25 @@ export async function saveGameOpsConfig(params: {
   actor: VerifiedFirebaseUser;
   patch: Partial<GameOpsConfigDoc>;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<GameOpsConfigDoc> {
-  const current = (await getGameOperationsState(params.userToken)).config;
-  const next: GameOpsConfigDoc = {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const current = (await getGameOperationsState(params.userToken, cleanProjectId)).config;
+  const next: Scoped<GameOpsConfigDoc> = {
     ...current,
     ...params.patch,
+    projectId: cleanProjectId,
     updatedAt: new Date().toISOString(),
     updatedBy: params.actor.email,
   };
-  memGameOpsConfig = structuredClone(next);
-  await writePtSingleton(COL_GAME_OPS, "server", next, params.userToken);
+  await writePtSingleton(
+    COL_GAME_OPS,
+    "server",
+    next,
+    memGameOpsConfig,
+    cleanProjectId,
+    params.userToken,
+  );
   return next;
 }
 
@@ -1235,9 +1619,12 @@ export async function createGameUpdate(params: {
   type: GameUpdateRecord["type"];
   published: boolean;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<GameUpdateRecord> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const updateId = makePtId("gupd", params.version);
-  const record: GameUpdateRecord = {
+  const record: Scoped<GameUpdateRecord> = {
+    projectId: cleanProjectId,
     updateId,
     version: params.version.trim().slice(0, 40),
     title: params.title.trim().slice(0, 140),
@@ -1252,15 +1639,20 @@ export async function createGameUpdate(params: {
 }
 
 // ---------- Module K: Security & Audit Logs ----------
-export async function getSecurityAndAuditLogs(userToken?: string | null) {
+export async function getSecurityAndAuditLogs(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+) {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const [rbacLogs, adminLogs, alerts] = await Promise.all([
-    listRbacAuditLogs(100, userToken),
-    listUnifiedAuditLogs(100, userToken).catch(() => []),
-    listPtCollection<SecurityAlertRecord>(
+    listRbacAuditLogs(100, userToken, cleanProjectId),
+    listUnifiedAuditLogs(100, cleanProjectId, userToken).catch(() => []),
+    listPtCollection<Scoped<SecurityAlertRecord>>(
       COL_SECURITY_ALERTS,
       memSecurityAlerts,
       "alertId",
       userToken,
+      cleanProjectId,
     ),
   ]);
   return {
@@ -1279,20 +1671,24 @@ export async function createOrResolveSecurityAlert(params: {
   detail?: string;
   resolve?: boolean;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<SecurityAlertRecord> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const nowIso = new Date().toISOString();
   if (params.alertId && params.resolve) {
     const existing = (
-      await listPtCollection<SecurityAlertRecord>(
+      await listPtCollection<Scoped<SecurityAlertRecord>>(
         COL_SECURITY_ALERTS,
         memSecurityAlerts,
         "alertId",
         params.userToken,
+        cleanProjectId,
       )
     ).find((a) => a.alertId === params.alertId);
     if (!existing) throw new Error("Security alert not found.");
-    const next: SecurityAlertRecord = {
+    const next: Scoped<SecurityAlertRecord> = {
       ...existing,
+      projectId: cleanProjectId,
       resolved: true,
       resolvedByEmail: params.actor.email,
       resolvedAt: nowIso,
@@ -1308,7 +1704,8 @@ export async function createOrResolveSecurityAlert(params: {
   }
 
   const alertId = makePtId("secalert", params.title || "alert");
-  const record: SecurityAlertRecord = {
+  const record: Scoped<SecurityAlertRecord> = {
+    projectId: cleanProjectId,
     alertId,
     severity: params.severity ?? "warning",
     category: params.category?.trim() || "security",
@@ -1324,12 +1721,17 @@ export async function createOrResolveSecurityAlert(params: {
 }
 
 // ---------- Community Factions & Events (Admin + Project Team) ----------
-export async function listFactions(userToken?: string | null): Promise<FactionRecord[]> {
-  const list = await listPtCollection<FactionRecord>(
+export async function listFactions(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+): Promise<FactionRecord[]> {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
+  const list = await listPtCollection<Scoped<FactionRecord>>(
     COL_FACTIONS,
     memFactions,
     "factionId",
     userToken,
+    cleanProjectId,
   );
   return list.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -1346,13 +1748,18 @@ export async function upsertFaction(params: {
   description: string;
   memberCount?: number;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<FactionRecord> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const existing = params.factionId
-    ? (await listFactions(params.userToken)).find((f) => f.factionId === params.factionId)
+    ? (await listFactions(params.userToken, cleanProjectId)).find(
+        (f) => f.factionId === params.factionId,
+      )
     : undefined;
   const nowIso = new Date().toISOString();
   const factionId = existing?.factionId ?? makePtId("fac", params.code || params.name);
-  const record: FactionRecord = {
+  const record: Scoped<FactionRecord> = {
+    projectId: cleanProjectId,
     factionId,
     name: params.name.trim().slice(0, 100),
     code: params.code.trim().toUpperCase().slice(0, 16),
@@ -1373,16 +1780,25 @@ export async function upsertFaction(params: {
 export async function deleteFaction(params: {
   factionId: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<void> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const items = await listFactions(params.userToken, cleanProjectId);
+  if (!items.some((f) => f.factionId === params.factionId)) return;
   await deletePtDoc(COL_FACTIONS, params.factionId, memFactions, params.userToken);
 }
 
-export async function listAllEventsForGovernance(userToken?: string | null) {
+export async function listAllEventsForGovernance(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+) {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const events = await listPtCollection<Record<string, unknown>>(
     COL_EVENTS,
     memEvents,
     "id",
     userToken,
+    cleanProjectId,
   );
   return events.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
 }
@@ -1396,10 +1812,13 @@ export async function upsertCommunityEvent(params: {
   description: string;
   published: boolean;
   userToken?: string | null;
+  projectId?: string;
 }) {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const nowIso = new Date().toISOString();
   const eventId = params.eventId?.trim() || makePtId("evt", params.title);
   const record = {
+    projectId: cleanProjectId,
     id: eventId,
     title: params.title.trim().slice(0, 140),
     startsAt: params.startsAt.trim().slice(0, 64),
@@ -1417,21 +1836,28 @@ export async function upsertCommunityEvent(params: {
 export async function deleteCommunityEvent(params: {
   eventId: string;
   userToken?: string | null;
+  projectId?: string;
 }): Promise<void> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const events = await listAllEventsForGovernance(params.userToken, cleanProjectId);
+  if (!events.some((e) => String(e.id) === params.eventId)) return;
   await deletePtDoc(COL_EVENTS, params.eventId, memEvents, params.userToken);
 }
 
 // ---------- Module A & Module J: Overview & Real Analytics ----------
 export async function getProjectTeamOverview(
   userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+  caller?: VerifiedFirebaseUser | null,
 ): Promise<ProjectTeamOverviewPayload> {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const [accounts, bank, projects, gameOps, settingsRes, secLogs, fbStatus] = await Promise.all([
-    listProjectTeamAccounts({ userToken }),
-    getFreeCityBankSummary(userToken),
-    getProjectManagementWorkspace(userToken),
-    getGameOperationsState(userToken),
-    getPlatformSettings(userToken),
-    getSecurityAndAuditLogs(userToken),
+    listProjectTeamAccounts({ caller, userToken, projectId: cleanProjectId }),
+    getFreeCityBankSummary(userToken, cleanProjectId),
+    getProjectManagementWorkspace(userToken, cleanProjectId),
+    getGameOperationsState(userToken, cleanProjectId),
+    getPlatformSettings(userToken, cleanProjectId),
+    getSecurityAndAuditLogs(userToken, cleanProjectId),
     getFirestoreAdminStatus(),
   ]);
 
@@ -1551,12 +1977,17 @@ export async function getProjectTeamOverview(
   };
 }
 
-export async function getProjectTeamAnalytics(userToken?: string | null) {
+export async function getProjectTeamAnalytics(
+  userToken?: string | null,
+  projectId: string = DEFAULT_PROJECT_ID,
+  caller?: VerifiedFirebaseUser | null,
+) {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const [accounts, bank, projects, secLogs] = await Promise.all([
-    listProjectTeamAccounts({ userToken }),
-    getFreeCityBankSummary(userToken),
-    getProjectManagementWorkspace(userToken),
-    getSecurityAndAuditLogs(userToken),
+    listProjectTeamAccounts({ caller, userToken, projectId: cleanProjectId }),
+    getFreeCityBankSummary(userToken, cleanProjectId),
+    getProjectManagementWorkspace(userToken, cleanProjectId),
+    getSecurityAndAuditLogs(userToken, cleanProjectId),
   ]);
 
   // Real revenue grouped by YYYY-MM-DD from paymentTransactions

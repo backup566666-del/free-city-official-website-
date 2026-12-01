@@ -128,7 +128,12 @@ export async function getSyncedAdminRosterDoc(
 ): Promise<Record<string, unknown> | null> {
   const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
   const scopedKey = buildScopedDocId(cleanProjectId, uid);
-  return readRbacDoc<Record<string, unknown>>(COL_ADMIN_ROSTER, scopedKey, memSyncedRoster, userToken);
+  return readRbacDoc<Record<string, unknown>>(
+    COL_ADMIN_ROSTER,
+    scopedKey,
+    memSyncedRoster,
+    userToken,
+  );
 }
 
 function makeRbacId(prefix: string, seed: string): string {
@@ -324,7 +329,10 @@ export async function createProjectWebsite(params: {
 
   const nowIso = new Date().toISOString();
   const cleanOwnerEmail = (params.ownerEmail || params.actor.email).trim().toLowerCase();
-  const cleanDomain = (params.domain || `${requestedId}.freecity.gg`).trim().toLowerCase().slice(0, 120);
+  const cleanDomain = (params.domain || `${requestedId}.freecity.gg`)
+    .trim()
+    .toLowerCase()
+    .slice(0, 120);
   const status: ProjectWebsiteStatus =
     params.status === "maintenance" || params.status === "archived" ? params.status : "active";
 
@@ -385,7 +393,8 @@ export async function updateProjectWebsite(params: {
 
   const nextRecord: ProjectWebsiteRecord = {
     ...existing,
-    name: params.name !== undefined ? params.name.trim().slice(0, 80) || existing.name : existing.name,
+    name:
+      params.name !== undefined ? params.name.trim().slice(0, 80) || existing.name : existing.name,
     domain:
       params.domain !== undefined
         ? params.domain.trim().toLowerCase().slice(0, 120) || existing.domain
@@ -598,9 +607,13 @@ async function resolveProjectRbacContextInternal(
     userToken,
   );
 
-  const rosterMatchesProject = roster ? matchesProjectScope(roster.projectId, cleanProjectId) : false;
+  const rosterMatchesProject = roster
+    ? matchesProjectScope(roster.projectId, cleanProjectId)
+    : false;
   const rosterStatus = rosterMatchesProject ? roster?.status : undefined;
-  const legacyAdminActive = Boolean(rosterMatchesProject && rosterStatus === "active" && roster?.role);
+  const legacyAdminActive = Boolean(
+    rosterMatchesProject && rosterStatus === "active" && roster?.role,
+  );
   const legacyAdminRole = legacyAdminActive ? (roster?.role ?? null) : null;
 
   if (
@@ -608,8 +621,7 @@ async function resolveProjectRbacContextInternal(
     (rosterMatchesProject && rosterStatus && rosterStatus !== "active" && !assignment)
   ) {
     const blockedStatus = (assignment?.status || rosterStatus || "revoked") as
-      | "suspended"
-      | "revoked";
+      "suspended" | "revoked";
     return {
       uid: user.uid,
       email: user.email,
@@ -761,10 +773,19 @@ export async function listAccessibleProjectsForUser(
   const allProjects = await listAllProjectWebsites(userToken);
   const summaries: AccessibleProjectSummary[] = [];
   for (const proj of allProjects) {
-    const ctx = await resolveProjectRbacContextInternal(user, userToken, proj.projectId, allProjects);
+    const ctx = await resolveProjectRbacContextInternal(
+      user,
+      userToken,
+      proj.projectId,
+      allProjects,
+    );
     const isProjOwner = Boolean(ctx.isProjectOwner || ctx.isDesignatedOwner);
-    const hasPt = Boolean(ctx.assignmentStatus === "active" && (ctx.projectTeamDashboardAllowed || isProjOwner));
-    const hasAdmin = Boolean(ctx.assignmentStatus === "active" && (ctx.adminDashboardAllowed || isProjOwner));
+    const hasPt = Boolean(
+      ctx.assignmentStatus === "active" && (ctx.projectTeamDashboardAllowed || isProjOwner),
+    );
+    const hasAdmin = Boolean(
+      ctx.assignmentStatus === "active" && (ctx.adminDashboardAllowed || isProjOwner),
+    );
     if (isProjOwner || hasPt || hasAdmin) {
       summaries.push({
         projectId: proj.projectId,
@@ -1165,11 +1186,7 @@ export async function assignUserRbacRoles(params: {
     params.userToken,
   );
 
-  if (
-    assignedAdminRole &&
-    nextAssignment.status === "active" &&
-    !explicitAdminBlocked
-  ) {
+  if (assignedAdminRole && nextAssignment.status === "active" && !explicitAdminBlocked) {
     const syncedRosterDoc: Record<string, unknown> = {
       uid: cleanTargetUid,
       projectId: cleanProjectId,
@@ -1239,3 +1256,101 @@ export async function assignUserRbacRoles(params: {
 
   return nextAssignment;
 }
+
+export async function syncRbacAssignmentFromAdminRoster(params: {
+  actor: Pick<VerifiedFirebaseUser, "uid" | "email">;
+  projectId?: string;
+  targetUid: string;
+  targetEmail: string;
+  targetDisplayName?: string;
+  adminRole: AdminRoleKey;
+  status: "active" | "suspended" | "revoked";
+  notes?: string;
+  userToken?: string | null;
+}): Promise<void> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
+  const cleanTargetUid = params.targetUid.trim();
+  if (!cleanTargetUid) return;
+
+  const project = await getProjectWebsite(cleanProjectId, params.userToken);
+  if (
+    isUserProjectOwner(
+      { uid: cleanTargetUid, email: params.targetEmail, emailVerified: true },
+      project,
+    )
+  ) {
+    return;
+  }
+
+  const scopedUidKey = buildScopedDocId(cleanProjectId, cleanTargetUid);
+  const existing = await readRbacDoc<ScopedRbacAssignment>(
+    COL_RBAC_ASSIGNMENTS,
+    scopedUidKey,
+    memAssignments,
+    params.userToken,
+  );
+
+  const legacyAdminRoleIds = new Set([
+    "head_administrator",
+    "administrator",
+    "community_moderator",
+  ]);
+  const existingNonAdminRoles = (existing?.assignedRoleIds ?? []).filter(
+    (id) => !legacyAdminRoleIds.has(id),
+  );
+  const mappedRoleId = mapLegacyAdminRoleToRbacRoleId(params.adminRole);
+
+  let nextRoles: string[];
+  let nextStatus: "active" | "suspended" | "revoked" = params.status;
+  let nextExplicit = existing?.explicitDashboardAccess ? { ...existing.explicitDashboardAccess } : undefined;
+
+  if (params.status === "active") {
+    nextRoles = Array.from(new Set([...existingNonAdminRoles, mappedRoleId]));
+    if (nextExplicit) {
+      nextExplicit.administrator = true;
+    }
+  } else if (existingNonAdminRoles.length > 0) {
+    // User holds Project Team roles as well: strip admin role & explicitly block administrator portal
+    nextRoles = existingNonAdminRoles;
+    nextStatus = "active";
+    nextExplicit = { ...(nextExplicit ?? {}), administrator: false };
+  } else {
+    nextRoles = existing?.assignedRoleIds ?? [mappedRoleId];
+    nextStatus = params.status;
+    nextExplicit = { ...(nextExplicit ?? {}), administrator: false };
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextAssignment: ScopedRbacAssignment = {
+    projectId: cleanProjectId,
+    uid: cleanTargetUid,
+    email: params.targetEmail.trim().toLowerCase(),
+    ...(params.targetDisplayName
+      ? { displayName: params.targetDisplayName.trim() }
+      : existing?.displayName
+        ? { displayName: existing.displayName }
+        : {}),
+    assignedRoleIds: nextRoles,
+    ...(nextExplicit ? { explicitDashboardAccess: nextExplicit } : {}),
+    customAllowPermissions: existing?.customAllowPermissions ?? [],
+    customDenyPermissions: existing?.customDenyPermissions ?? [],
+    status: nextStatus,
+    assignedByUid: params.actor.uid,
+    assignedByEmail: params.actor.email,
+    ...(params.notes !== undefined
+      ? { notes: params.notes.trim().slice(0, 400) }
+      : existing?.notes
+        ? { notes: existing.notes }
+        : {}),
+    updatedAt: nowIso,
+  };
+
+  await writeRbacDoc(
+    COL_RBAC_ASSIGNMENTS,
+    scopedUidKey,
+    nextAssignment,
+    memAssignments,
+    params.userToken,
+  );
+}
+

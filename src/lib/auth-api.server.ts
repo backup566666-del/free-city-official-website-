@@ -10,7 +10,14 @@ import {
   verifyFirebaseIdTokenAllowUnverified,
 } from "./firebase-admin.server";
 import type { DiscordConnectionDoc } from "./firebase";
+import { sendRegistrationConfirmationEmail } from "./receipts.server";
 import { resolvePaymentPlayerId, type PlayerIdentityRecord } from "./topup-system";
+
+const dispatchedWelcomeEmailUids = new Set<string>();
+
+export function resetAuthApiWelcomeCacheForTests(): void {
+  dispatchedWelcomeEmailUids.clear();
+}
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -67,12 +74,31 @@ export async function handleAuthApiRequest(request: Request): Promise<Response |
         ...(avatarUrl ? { avatarUrl } : {}),
       });
 
+      let welcomeEmailStatus: string | undefined;
+      const isNewUser = (result as { isNewUser?: boolean }).isNewUser === true;
+      if (isNewUser && user.email && !dispatchedWelcomeEmailUids.has(user.uid)) {
+        dispatchedWelcomeEmailUids.add(user.uid);
+        try {
+          const emailRes = await sendRegistrationConfirmationEmail({
+            to: user.email,
+            ...(fullName ? { fullName } : {}),
+            freeCityPlayerId: result.freeCityPlayerId,
+            emailVerified: user.emailVerified,
+          });
+          welcomeEmailStatus = emailRes.status;
+        } catch (emailErr) {
+          console.warn("Registration confirmation email dispatch skipped:", emailErr);
+          welcomeEmailStatus = "failed";
+        }
+      }
+
       return jsonResponse({
         ok: true,
         uid: user.uid,
         email: user.email,
         emailVerified: user.emailVerified,
         ...result,
+        ...(welcomeEmailStatus ? { welcomeEmailStatus } : {}),
       });
     }
 

@@ -57,16 +57,26 @@ import {
   type ProjectTeamModuleId,
 } from "./rbac";
 import {
+  DEFAULT_PROJECT_ID,
+  sanitizeProjectId,
+  type ProjectWebsiteStatus,
+} from "./projects";
+import {
   assignUserRbacRoles,
   createCustomPermissionDefinition,
   createOrUpdateRbacRole,
+  createProjectWebsite,
   deleteCustomPermissionDefinition,
   deleteRbacRole,
+  getProjectWebsite,
+  isUserProjectOwner,
+  listAllProjectWebsites,
   listAllRbacAssignments,
   listAllRbacRoles,
   listCustomPermissions,
   listRbacAuditLogs,
   resolveServerRbacContext,
+  updateProjectWebsite,
 } from "./rbac.server";
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -137,6 +147,25 @@ function assertModuleAccess(
   return null;
 }
 
+function extractRequestedProjectId(
+  request: Request,
+  url: URL,
+): { ok: true; projectId: string } | { ok: false; errorResponse: Response } {
+  const raw =
+    url.searchParams.get("projectId") ?? request.headers.get("x-freecity-project-id") ?? "";
+  if (!raw.trim()) {
+    return { ok: true, projectId: DEFAULT_PROJECT_ID };
+  }
+  const clean = sanitizeProjectId(raw);
+  if (!clean) {
+    return {
+      ok: false,
+      errorResponse: jsonResponse({ ok: false, error: "Invalid projectId parameter." }, 400),
+    };
+  }
+  return { ok: true, projectId: clean };
+}
+
 export async function handleRbacApiRequest(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
   if (url.pathname !== "/api/rbac/me" || request.method !== "GET") {
@@ -145,7 +174,18 @@ export async function handleRbacApiRequest(request: Request): Promise<Response |
   const auth = await authenticateBearer(request);
   if (auth.errorResponse || !auth.user) return auth.errorResponse!;
 
-  const rbac = await resolveServerRbacContext(auth.user, auth.token);
+  const projCheck = extractRequestedProjectId(request, url);
+  if (!projCheck.ok) return projCheck.errorResponse;
+  const projectId = projCheck.projectId;
+
+  if (projectId !== DEFAULT_PROJECT_ID) {
+    const existing = await getProjectWebsite(projectId, auth.token);
+    if (!existing) {
+      return jsonResponse({ ok: false, error: "Project website not found." }, 404);
+    }
+  }
+
+  const rbac = await resolveServerRbacContext(auth.user, auth.token, projectId);
   if (!rbac) {
     return jsonResponse({ ok: false, error: "Could not resolve account access." }, 403);
   }
@@ -158,12 +198,15 @@ export async function handlePublicWebsiteApiRequest(request: Request): Promise<R
     return null;
   }
   try {
+    const projCheck = extractRequestedProjectId(request, url);
+    const projectId = projCheck.ok ? projCheck.projectId : DEFAULT_PROJECT_ID;
     const [website, settings] = await Promise.all([
-      getWebsiteManagementState(),
-      getPlatformSettings(),
+      getWebsiteManagementState(null, projectId),
+      getPlatformSettings(null, projectId),
     ]);
     return jsonResponse({
       ok: true,
+      projectId,
       config: website.config,
       announcements: website.announcements.filter((a) => a.published),
       maintenanceMode: settings.settings.maintenanceMode,
@@ -188,7 +231,18 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
 
   const user = auth.user;
   const userToken = auth.token;
-  const rbac = await resolveServerRbacContext(user, userToken);
+  const projCheck = extractRequestedProjectId(request, url);
+  if (!projCheck.ok) return projCheck.errorResponse;
+  const projectId = projCheck.projectId;
+
+  if (projectId !== DEFAULT_PROJECT_ID) {
+    const existingProject = await getProjectWebsite(projectId, userToken);
+    if (!existingProject) {
+      return jsonResponse({ ok: false, error: "Project website not found." }, 404);
+    }
+  }
+
+  const rbac = await resolveServerRbacContext(user, userToken, projectId);
   if (!rbac || rbac.assignmentStatus !== "active" || !rbac.projectTeamDashboardAllowed) {
     return jsonResponse(
       {
@@ -208,11 +262,84 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       return jsonResponse({ ok: true, rbac });
     }
 
+    // 1b. Multi-Project Website Registry (Project Owner Control Center)
+    if (subPath === "/projects-registry" && method === "GET") {
+      if (!rbac.emailVerified) {
+        return jsonResponse({ ok: false, error: "Verified email required." }, 403);
+      }
+      const all = await listAllProjectWebsites(userToken);
+      const projects = rbac.isDesignatedOwner
+        ? all
+        : all.filter((p) =>
+            (rbac.accessibleProjects ?? []).some((ap) => ap.projectId === p.projectId),
+          );
+      return jsonResponse({ ok: true, projects });
+    }
+
+    if (subPath === "/projects-registry" && method === "POST") {
+      if (!rbac.emailVerified || (!rbac.isDesignatedOwner && !rbac.isProjectOwner)) {
+        return jsonResponse(
+          { ok: false, error: "Only the Project Owner can register new project websites." },
+          403,
+        );
+      }
+      const body = await readJsonBody(request);
+      if (!body || typeof body.name !== "string") {
+        return jsonResponse({ ok: false, error: "Project website name is required." }, 400);
+      }
+      const created = await createProjectWebsite({
+        actor: user,
+        name: body.name,
+        ...(typeof body.slug === "string" ? { slug: body.slug } : {}),
+        ...(typeof body.domain === "string" ? { domain: body.domain } : {}),
+        ...(typeof body.description === "string" ? { description: body.description } : {}),
+        ...(typeof body.status === "string" ? { status: body.status as ProjectWebsiteStatus } : {}),
+        ...(typeof body.ownerEmail === "string" ? { ownerEmail: body.ownerEmail } : {}),
+        ...(typeof body.ownerUid === "string" ? { ownerUid: body.ownerUid } : {}),
+        userToken,
+      });
+      return jsonResponse({ ok: true, project: created });
+    }
+
+    const regPatchMatch = subPath.match(/^\/projects-registry\/([^/]+)$/);
+    if (regPatchMatch && method === "PATCH") {
+      if (!rbac.emailVerified) {
+        return jsonResponse({ ok: false, error: "Verified email required." }, 403);
+      }
+      const targetProjectId = decodeURIComponent(regPatchMatch[1]!);
+      const targetProject = await getProjectWebsite(targetProjectId, userToken);
+      if (!targetProject) {
+        return jsonResponse({ ok: false, error: "Project website not found." }, 404);
+      }
+      if (!rbac.isDesignatedOwner && !isUserProjectOwner(user, targetProject)) {
+        return jsonResponse(
+          { ok: false, error: "Only the Project Owner can update this project website." },
+          403,
+        );
+      }
+      const body = await readJsonBody(request);
+      if (!body) return jsonResponse({ ok: false, error: "Invalid request body." }, 400);
+      const updated = await updateProjectWebsite({
+        actor: user,
+        projectId: targetProjectId,
+        ...(typeof body.name === "string" ? { name: body.name } : {}),
+        ...(typeof body.domain === "string" ? { domain: body.domain } : {}),
+        ...(typeof body.description === "string" ? { description: body.description } : {}),
+        ...(typeof body.status === "string" ? { status: body.status as ProjectWebsiteStatus } : {}),
+        ...(typeof body.ownerEmail === "string" ? { ownerEmail: body.ownerEmail } : {}),
+        ...(typeof body.ownerUid === "string" || body.ownerUid === null
+          ? { ownerUid: body.ownerUid as string | null }
+          : {}),
+        userToken,
+      });
+      return jsonResponse({ ok: true, project: updated });
+    }
+
     // 2. Module A: Overview
     if (subPath === "/overview" && method === "GET") {
       const denied = assertModuleAccess(rbac, "overview", "read");
       if (denied) return denied;
-      const overview = await getProjectTeamOverview(userToken);
+      const overview = await getProjectTeamOverview(userToken, projectId, user);
       return jsonResponse({ ok: true, overview });
     }
 
@@ -222,7 +349,13 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const search = url.searchParams.get("search") ?? undefined;
       const status = url.searchParams.get("status") ?? undefined;
-      const accounts = await listProjectTeamAccounts({ search, status, userToken });
+      const accounts = await listProjectTeamAccounts({
+        caller: user,
+        search,
+        status,
+        userToken,
+        projectId,
+      });
       return jsonResponse({ ok: true, accounts });
     }
 
@@ -240,13 +373,15 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
         ? body.restrictedFeatures.filter((v): v is string => typeof v === "string")
         : [];
       const result = await updateMemberRestrictionOrSuspension({
-        actor: {
+        caller: {
           uid: user.uid,
           email: user.email,
           username: rbac.displayName,
           displayName: rbac.displayName,
           avatarUrl: null,
           isDesignatedOwner: rbac.isDesignatedOwner,
+          isProjectOwner: rbac.isProjectOwner,
+          projectId,
           isAuthorizedAdmin: true,
           role: "founder",
           roleLabel: rbac.roleNames.join(", ") || "Project Team",
@@ -263,7 +398,10 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
         suspendedUntil: typeof body.suspendedUntil === "string" ? body.suspendedUntil : null,
         reason,
       });
-      return jsonResponse({ ok: true, governance: result });
+      if (!result.ok) {
+        return jsonResponse({ ok: false, error: result.message }, result.status);
+      }
+      return jsonResponse({ ok: true, governance: result.governance });
     }
 
     const accountVerifyMatch = subPath.match(/^\/accounts\/([^/]+)\/verify-citizen$/);
@@ -275,13 +413,15 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       const citizenStatus = String(body?.citizenStatus || "verified_citizen") as
         "none" | "pending" | "verified_citizen" | "revoked";
       const gov = await updateMemberGovernance({
-        actor: {
+        caller: {
           uid: user.uid,
           email: user.email,
           username: rbac.displayName,
           displayName: rbac.displayName,
           avatarUrl: null,
           isDesignatedOwner: rbac.isDesignatedOwner,
+          isProjectOwner: rbac.isProjectOwner,
+          projectId,
           isAuthorizedAdmin: true,
           role: "founder",
           roleLabel: rbac.roleNames.join(", ") || "Project Team",
@@ -295,7 +435,10 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
         targetUid,
         citizenStatus,
       });
-      return jsonResponse({ ok: true, governance: gov });
+      if (!gov.ok) {
+        return jsonResponse({ ok: false, error: gov.message }, gov.status);
+      }
+      return jsonResponse({ ok: true, governance: gov.governance });
     }
 
     const accountDetailMatch = subPath.match(/^\/accounts\/([^/]+)$/);
@@ -303,7 +446,14 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       const denied = assertModuleAccess(rbac, "accounts", "read");
       if (denied) return denied;
       const targetUid = decodeURIComponent(accountDetailMatch[1]!);
-      const dossier = await getMemberFullDossier(targetUid);
+      const dossier = await getMemberFullDossier({
+        targetUid,
+        includePayments: hasProjectTeamModulePermission(rbac, "bank", "read"),
+        projectId,
+      });
+      if (!dossier) {
+        return jsonResponse({ ok: false, error: "Member dossier not found." }, 404);
+      }
       return jsonResponse({ ok: true, dossier });
     }
 
@@ -312,11 +462,11 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       const denied = assertModuleAccess(rbac, "rbac", "read");
       if (denied) return denied;
       const [roles, customPermissions, assignments, auditLogs, accounts] = await Promise.all([
-        listAllRbacRoles(userToken),
-        listCustomPermissions(userToken),
-        listAllRbacAssignments(userToken),
-        listRbacAuditLogs(120, userToken),
-        listProjectTeamAccounts({ userToken }),
+        listAllRbacRoles(userToken, projectId),
+        listCustomPermissions(userToken, projectId),
+        listAllRbacAssignments(userToken, projectId),
+        listRbacAuditLogs(120, userToken, projectId),
+        listProjectTeamAccounts({ caller: user, userToken, projectId }),
       ]);
       return jsonResponse({
         ok: true,
@@ -338,6 +488,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const role = await createOrUpdateRbacRole({
         actor: user,
+        projectId,
         ...(typeof body.roleId === "string" ? { roleId: body.roleId } : {}),
         name: body.name,
         description: String(body.description || ""),
@@ -364,6 +515,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       await deleteRbacRole({
         actor: user,
+        projectId,
         roleId: decodeURIComponent(roleDeleteMatch[1]!),
         userToken,
       });
@@ -379,6 +531,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       }
       const perm = await createCustomPermissionDefinition({
         actor: user,
+        projectId,
         permissionId: body.permissionId,
         name: body.name,
         description: String(body.description || ""),
@@ -394,6 +547,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       await deleteCustomPermissionDefinition({
         actor: user,
+        projectId,
         permissionId: decodeURIComponent(customPermDeleteMatch[1]!),
         userToken,
       });
@@ -409,6 +563,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       }
       const assignment = await assignUserRbacRoles({
         actor: user,
+        projectId,
         targetUid: body.targetUid,
         targetEmail: body.targetEmail,
         ...(typeof body.targetDisplayName === "string"
@@ -449,7 +604,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/settings" && method === "GET") {
       const denied = assertModuleAccess(rbac, "settings", "read");
       if (denied) return denied;
-      const data = await getPlatformSettings(userToken);
+      const data = await getPlatformSettings(userToken, projectId);
       return jsonResponse({ ok: true, ...data });
     }
 
@@ -460,6 +615,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (!body) return jsonResponse({ ok: false, error: "Invalid request body." }, 400);
       const data = await updatePlatformSettings({
         actor: user,
+        projectId,
         patch: (body.patch as Record<string, never>) ?? (body as Record<string, never>),
         ...(body.secretUpdates && typeof body.secretUpdates === "object"
           ? { secretUpdates: body.secretUpdates as Record<string, string> }
@@ -473,7 +629,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/bank" && method === "GET") {
       const denied = assertModuleAccess(rbac, "bank", "read");
       if (denied) return denied;
-      const bank = await getFreeCityBankSummary(userToken);
+      const bank = await getFreeCityBankSummary(userToken, projectId);
       return jsonResponse({ ok: true, bank });
     }
 
@@ -484,6 +640,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (!body) return jsonResponse({ ok: false, error: "Invalid request body." }, 400);
       const withdrawal = await createBankWithdrawalRequest({
         actor: user,
+        projectId,
         amountMinor: Number(body.amountMinor || 0),
         currency: String(body.currency || "NGN"),
         destinationBank: String(body.destinationBank || ""),
@@ -504,6 +661,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
         "pending" | "approved" | "rejected" | "paid";
       const withdrawal = await updateBankWithdrawalStatus({
         actor: user,
+        projectId,
         withdrawalId: decodeURIComponent(wdMatch[1]!),
         status,
         userToken,
@@ -540,7 +698,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/website" && method === "GET") {
       const denied = assertModuleAccess(rbac, "website", "read");
       if (denied) return denied;
-      const state = await getWebsiteManagementState(userToken);
+      const state = await getWebsiteManagementState(userToken, projectId);
       return jsonResponse({ ok: true, ...state });
     }
 
@@ -551,6 +709,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (!body) return jsonResponse({ ok: false, error: "Invalid request body." }, 400);
       const config = await saveWebsiteConfig({
         actor: user,
+        projectId,
         patch: body as Record<string, never>,
         userToken,
       });
@@ -567,6 +726,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const announcement = await upsertWebsiteAnnouncement({
         actor: user,
+        projectId,
         ...(typeof body.announcementId === "string" ? { announcementId: body.announcementId } : {}),
         tag: String(body.tag || "Announcement"),
         title: body.title,
@@ -586,6 +746,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       const denied = assertModuleAccess(rbac, "website", "delete");
       if (denied) return denied;
       await deleteWebsiteAnnouncement({
+        projectId,
         announcementId: decodeURIComponent(annDeleteMatch[1]!),
         userToken,
       });
@@ -596,7 +757,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/projects" && method === "GET") {
       const denied = assertModuleAccess(rbac, "projects", "read");
       if (denied) return denied;
-      const workspace = await getProjectManagementWorkspace(userToken);
+      const workspace = await getProjectManagementWorkspace(userToken, projectId);
       return jsonResponse({ ok: true, ...workspace });
     }
 
@@ -609,6 +770,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const item = await upsertProjectRoadmapItem({
         actor: user,
+        projectId,
         ...(typeof body.itemId === "string" ? { itemId: body.itemId } : {}),
         title: body.title,
         quarter: String(body.quarter || "Q4 2026"),
@@ -629,6 +791,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const task = await upsertProjectTaskItem({
         actor: user,
+        projectId,
         ...(typeof body.taskId === "string" ? { taskId: body.taskId } : {}),
         title: body.title,
         description: String(body.description || ""),
@@ -650,6 +813,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const bug = await upsertProjectBugReport({
         actor: user,
+        projectId,
         ...(typeof body.bugId === "string" ? { bugId: body.bugId } : {}),
         title: body.title,
         severity: (body.severity as "low" | "medium" | "high" | "critical") || "medium",
@@ -671,6 +835,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const feature = await upsertProjectFeatureRequest({
         actor: user,
+        projectId,
         ...(typeof body.featureId === "string" ? { featureId: body.featureId } : {}),
         title: body.title,
         description: String(body.description || ""),
@@ -692,6 +857,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       }
       const release = await createProjectRelease({
         actor: user,
+        projectId,
         version: body.version,
         title: body.title,
         notes: String(body.notes || ""),
@@ -710,6 +876,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       }
       const announcement = await createProjectInternalAnnouncement({
         actor: user,
+        projectId,
         title: body.title,
         message: body.message,
         userToken,
@@ -726,6 +893,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const document = await upsertProjectDocument({
         actor: user,
+        projectId,
         ...(typeof body.docId === "string" ? { docId: body.docId } : {}),
         title: body.title,
         category: String(body.category || "Architecture"),
@@ -754,6 +922,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
         documents: "document",
       };
       await deleteProjectEntity({
+        projectId,
         entity: mapEntity[projectDelMatch[1]!]!,
         id: decodeURIComponent(projectDelMatch[2]!),
         userToken,
@@ -765,7 +934,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/products" && method === "GET") {
       const denied = assertModuleAccess(rbac, "products", "read");
       if (denied) return denied;
-      const data = await getProductsAndSales(userToken);
+      const data = await getProductsAndSales(userToken, projectId);
       return jsonResponse({ ok: true, ...data });
     }
 
@@ -778,6 +947,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const product = await upsertStoreProduct({
         actor: user,
+        projectId,
         ...(typeof body.productId === "string" ? { productId: body.productId } : {}),
         sku: body.sku,
         name: body.name,
@@ -797,6 +967,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       const denied = assertModuleAccess(rbac, "products", "delete");
       if (denied) return denied;
       await deleteStoreProduct({
+        projectId,
         productId: decodeURIComponent(productDelMatch[1]!),
         userToken,
       });
@@ -807,7 +978,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/game-ops" && method === "GET") {
       const denied = assertModuleAccess(rbac, "game_ops", "read");
       if (denied) return denied;
-      const state = await getGameOperationsState(userToken);
+      const state = await getGameOperationsState(userToken, projectId);
       return jsonResponse({ ok: true, ...state });
     }
 
@@ -818,6 +989,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (!body) return jsonResponse({ ok: false, error: "Invalid request body." }, 400);
       const config = await saveGameOpsConfig({
         actor: user,
+        projectId,
         patch: body as Record<string, never>,
         userToken,
       });
@@ -833,6 +1005,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       }
       const update = await createGameUpdate({
         actor: user,
+        projectId,
         version: body.version,
         title: body.title,
         summary: String(body.summary || ""),
@@ -847,7 +1020,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/analytics" && method === "GET") {
       const denied = assertModuleAccess(rbac, "analytics", "read");
       if (denied) return denied;
-      const analytics = await getProjectTeamAnalytics(userToken);
+      const analytics = await getProjectTeamAnalytics(userToken, projectId, user);
       return jsonResponse({ ok: true, analytics });
     }
 
@@ -855,7 +1028,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/security" && method === "GET") {
       const denied = assertModuleAccess(rbac, "security", "read");
       if (denied) return denied;
-      const logs = await getSecurityAndAuditLogs(userToken);
+      const logs = await getSecurityAndAuditLogs(userToken, projectId);
       return jsonResponse({ ok: true, ...logs });
     }
 
@@ -866,6 +1039,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const alert = await createOrResolveSecurityAlert({
         actor: user,
+        projectId,
         ...(typeof body.alertId === "string" ? { alertId: body.alertId } : {}),
         ...(typeof body.severity === "string"
           ? { severity: body.severity as "critical" | "warning" | "info" }
@@ -883,7 +1057,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/factions" && method === "GET") {
       const denied = assertModuleAccess(rbac, "overview", "read");
       if (denied) return denied;
-      const factions = await listFactions(userToken);
+      const factions = await listFactions(userToken, projectId);
       return jsonResponse({ ok: true, factions });
     }
 
@@ -896,6 +1070,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       }
       const faction = await upsertFaction({
         actor: user,
+        projectId,
         ...(typeof body.factionId === "string" ? { factionId: body.factionId } : {}),
         name: body.name,
         code: body.code,
@@ -915,6 +1090,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       const denied = assertModuleAccess(rbac, "accounts", "delete");
       if (denied) return denied;
       await deleteFaction({
+        projectId,
         factionId: decodeURIComponent(factionDelMatch[1]!),
         userToken,
       });
@@ -924,7 +1100,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
     if (subPath === "/events" && method === "GET") {
       const denied = assertModuleAccess(rbac, "website", "read");
       if (denied) return denied;
-      const events = await listAllEventsForGovernance(userToken);
+      const events = await listAllEventsForGovernance(userToken, projectId);
       return jsonResponse({ ok: true, events });
     }
 
@@ -937,6 +1113,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       if (denied) return denied;
       const event = await upsertCommunityEvent({
         actor: user,
+        projectId,
         ...(typeof body.eventId === "string" ? { eventId: body.eventId } : {}),
         title: body.title,
         startsAt: body.startsAt,
@@ -953,6 +1130,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
       const denied = assertModuleAccess(rbac, "website", "delete");
       if (denied) return denied;
       await deleteCommunityEvent({
+        projectId,
         eventId: decodeURIComponent(evtDelMatch[1]!),
         userToken,
       });

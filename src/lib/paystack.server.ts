@@ -2,6 +2,10 @@
 // HMAC-SHA512 webhook verification, Admin configuration store, and Firestore/server ledger.
 // Never import this file from client components.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import {
+  getMemberDiscordConnectionSummary,
+  getMemberPermanentPlayerIdentity,
+} from "./discord.server";
 import type { DiscordConnectionDoc } from "./firebase";
 import * as firebaseAdmin from "./firebase-admin.server";
 import {
@@ -32,6 +36,7 @@ import {
   type SupportedCurrency,
 } from "./payments";
 import {
+  resolveStoredEmailCredentials,
   sendOrderDeliveredDiscordDm,
   sendPaymentReceiptDiscordDm,
   sendReceiptEmail,
@@ -798,7 +803,14 @@ async function readDiscordConnectionDoc(
   userIdToken?: string | null,
 ): Promise<DiscordConnectionDoc | null> {
   if (adminReady) {
-    return firestoreGetDoc<DiscordConnectionDoc>("discordConnections", userId);
+    const dbRow = await firestoreGetDoc<DiscordConnectionDoc>("discordConnections", userId).catch(
+      () => null,
+    );
+    if (dbRow?.discordUserId) return dbRow;
+  }
+  const serverConn = await getMemberDiscordConnectionSummary(userId, userIdToken).catch(() => null);
+  if (serverConn?.discordUserId) {
+    return serverConn as unknown as DiscordConnectionDoc;
   }
   if (userIdToken && typeof firestoreGetDocWithUserToken === "function") {
     return firestoreGetDocWithUserToken<DiscordConnectionDoc>(
@@ -816,7 +828,16 @@ async function readPlayerIdentityDoc(
   userIdToken?: string | null,
 ): Promise<PlayerIdentityRecord | null> {
   if (adminReady) {
-    return firestoreGetDoc<PlayerIdentityRecord>("playerIdentities", userId).catch(() => null);
+    const dbRow = await firestoreGetDoc<PlayerIdentityRecord>("playerIdentities", userId).catch(
+      () => null,
+    );
+    if (dbRow?.freeCityPlayerId) return dbRow;
+  }
+  const serverIdentity = await getMemberPermanentPlayerIdentity(userId, userIdToken).catch(
+    () => null,
+  );
+  if (serverIdentity?.freeCityPlayerId) {
+    return serverIdentity;
   }
   if (userIdToken && typeof firestoreGetDocWithUserToken === "function") {
     return firestoreGetDocWithUserToken<PlayerIdentityRecord>(
@@ -1001,6 +1022,9 @@ type PaystackVerifyApiResponse = {
     currency?: string;
     channel?: string;
     paid_at?: string;
+    customer?: {
+      email?: string;
+    };
     metadata?: Record<string, unknown>;
   };
 };
@@ -1144,6 +1168,7 @@ export async function initiatePaystackTopUp(params: {
     ...(callbackUrl ? { callback_url: callbackUrl } : {}),
     metadata: {
       userId: params.user.uid,
+      email: params.user.email,
       ...(discordUserId ? { discordUserId } : {}),
       ...(freeCityPlayerId ? { freeCityPlayerId } : {}),
       orderId,
@@ -1474,6 +1499,11 @@ async function verifyPaystackTransactionInternal(
         userId: metaUserId,
       }).id ?? undefined;
 
+    const reconstructedEmail =
+      params.expectedUserEmail ||
+      (typeof body.data.customer?.email === "string" ? body.data.customer.email.trim() : "") ||
+      (typeof meta["email"] === "string" ? meta["email"].trim() : "");
+
     const nowIso = new Date().toISOString();
     existing = {
       reference,
@@ -1483,7 +1513,7 @@ async function verifyPaystackTransactionInternal(
       inGameAccountId: metaPlayerId,
       orderId: typeof meta["orderId"] === "string" ? meta["orderId"] : `ORD-${reference}`,
       receiptId: `RCP-${reference}`,
-      email: params.expectedUserEmail || "",
+      email: reconstructedEmail,
       packageId: catalogPkg.id,
       packageName: catalogPkg.name,
       ...(isVipTitanTierId(catalogPkg.id) ? { catalogType: "vip_subscription" as const } : {}),
@@ -1695,8 +1725,9 @@ async function verifyPaystackTransactionInternal(
         updatedAt: nowIso,
       };
 
+      const emailCredentials = await resolveStoredEmailCredentials().catch(() => undefined);
       const [emailRes, dmRes] = await Promise.all([
-        sendReceiptEmail(draftReceipt, fetchFn),
+        sendReceiptEmail(draftReceipt, fetchFn, emailCredentials),
         sendPaymentReceiptDiscordDm(draftReceipt, fetchFn),
       ]);
 
@@ -2623,7 +2654,8 @@ export async function resendReceiptForOrder(params: {
   let nextReceipt = { ...existingReceipt };
 
   if (params.channel === "email" || params.channel === "both") {
-    const emailRes = await sendReceiptEmail(nextReceipt, fetchFn);
+    const emailCredentials = await resolveStoredEmailCredentials().catch(() => undefined);
+    const emailRes = await sendReceiptEmail(nextReceipt, fetchFn, emailCredentials);
     nextReceipt = {
       ...nextReceipt,
       emailStatus: emailRes.status,

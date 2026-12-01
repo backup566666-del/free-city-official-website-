@@ -11,6 +11,8 @@ import {
   completeMemberDiscordLink,
   discordEnv,
   disconnectMemberDiscord,
+  getMemberDiscordConnectionSummary,
+  getMemberPermanentPlayerIdentity,
   issueOAuthState,
   syncMemberDiscordAndBot,
 } from "./discord.server";
@@ -155,6 +157,12 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown> |
   }
 }
 
+function extractBearerToken(authorizationHeader: string | null): string | null {
+  if (!authorizationHeader || !authorizationHeader.startsWith("Bearer ")) return null;
+  const token = authorizationHeader.slice("Bearer ".length).trim();
+  return token || null;
+}
+
 export async function handleIntegrationApiRequest(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -173,9 +181,11 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
     return null;
   }
 
-  const user = await verifyFirebaseIdToken(request.headers.get("authorization"));
+  const authHeader = request.headers.get("authorization");
+  const userIdToken = extractBearerToken(authHeader);
+  const user = await verifyFirebaseIdToken(authHeader);
   if (!user) {
-    return jsonResponse({ error: "Please sign in with a verified Google account first." }, 401);
+    return jsonResponse({ error: "Please sign in with a verified account first." }, 401);
   }
 
   try {
@@ -243,6 +253,19 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
       });
     }
 
+    if (path === "/api/discord/connection" && request.method === "GET") {
+      const [connection, identity] = await Promise.all([
+        getMemberDiscordConnectionSummary(user.uid, userIdToken),
+        getMemberPermanentPlayerIdentity(user.uid, userIdToken),
+      ]);
+      return jsonResponse({
+        ok: true,
+        linked: Boolean(connection?.discordUserId),
+        connection,
+        identity,
+      });
+    }
+
     if (path === "/api/discord/complete" && request.method === "POST") {
       const body = await readJsonBody(request);
       const code = typeof body?.["code"] === "string" ? body["code"].trim() : "";
@@ -255,6 +278,7 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
         userId: user.uid,
         code,
         state,
+        ...(userIdToken ? { userIdToken } : {}),
       });
 
       if (!result.ok) {
@@ -270,7 +294,7 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
     }
 
     if (path === "/api/discord/sync" && request.method === "POST") {
-      const result = await syncMemberDiscordAndBot(user.uid);
+      const result = await syncMemberDiscordAndBot(user.uid, userIdToken);
       if (!result.ok) {
         return jsonResponse({ error: result.message }, result.status);
       }

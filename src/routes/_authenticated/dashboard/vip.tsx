@@ -25,7 +25,7 @@ import { TopUpCheckoutModal } from "@/components/payments/TopUpCheckoutModal";
 import { ReceiptViewerModal } from "@/components/payments/ReceiptViewerModal";
 import { DiscordButton } from "@/components/site/DiscordButton";
 import { Button } from "@/components/ui/button";
-import { syncDiscordConnection } from "@/lib/discord-client";
+import { fetchDiscordConnectionFromApi, syncDiscordConnection } from "@/lib/discord-client";
 import {
   auth,
   fetchDiscordConnection,
@@ -187,13 +187,23 @@ function VipTitansPage() {
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", user.uid],
     enabled: isVerified,
-    queryFn: () => fetchDiscordConnection(user.uid),
+    queryFn: async () => {
+      const dbConn = await fetchDiscordConnection(user.uid).catch(() => null);
+      if (dbConn?.discordUserId) return dbConn;
+      const apiRes = await fetchDiscordConnectionFromApi(user);
+      return apiRes?.connection ?? dbConn;
+    },
   });
 
   const playerIdentityQuery = useQuery({
     queryKey: ["player-identity", user.uid],
     enabled: isVerified,
-    queryFn: () => fetchMemberPlayerIdentity(user.uid),
+    queryFn: async () => {
+      const dbIdentity = await fetchMemberPlayerIdentity(user.uid).catch(() => null);
+      if (dbIdentity?.freeCityPlayerId) return dbIdentity;
+      const apiRes = await fetchDiscordConnectionFromApi(user);
+      return apiRes?.identity ?? dbIdentity;
+    },
   });
 
   const paymentConfigQuery = useQuery({
@@ -319,6 +329,7 @@ function VipTitansPage() {
       const result = await syncDiscordConnection(currentUser);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["discord-connection", user.uid] }),
+        queryClient.invalidateQueries({ queryKey: ["player-identity", user.uid] }),
         queryClient.invalidateQueries({ queryKey: ["vip-status", user.uid] }),
       ]);
       if (result.botSyncStatus === "synced") {

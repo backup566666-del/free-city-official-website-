@@ -65,7 +65,21 @@ import {
 } from "./receipts.server";
 import { resolvePaymentPlayerId, type PlayerIdentityRecord } from "./topup-system";
 import type { VipSubscriptionDoc } from "./vip";
-import { resolveServerRbacContext } from "./rbac.server";
+import {
+  DEFAULT_PROJECT_ID,
+  buildScopedDocId,
+  matchesProjectScope,
+  sanitizeProjectId,
+} from "./projects";
+import {
+  getProjectWebsite,
+  getSyncedAdminRosterDoc,
+  isUserProjectOwner,
+  listAllRbacAssignments,
+  resolveServerRbacContext,
+  syncAdminRosterDocInMemory,
+  syncRbacAssignmentFromAdminRoster,
+} from "./rbac.server";
 
 const COLLECTION_ADMIN_ROSTER = "adminRoster";
 const COLLECTION_MEMBER_GOVERNANCE = "memberGovernance";
@@ -143,8 +157,17 @@ export function seedAdminRuntimeMemberForTests(params: {
   }
 }
 
-export function seedAdminRosterEntryForTests(record: AdminRosterRecord): void {
-  memRoster.set(record.uid, structuredClone(record));
+export function seedAdminRosterEntryForTests(
+  record: AdminRosterRecord,
+  projectId: string = DEFAULT_PROJECT_ID,
+): void {
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
+  const scopedRecord: AdminRosterRecord = {
+    ...structuredClone(record),
+    projectId: cleanProjectId,
+  };
+  memRoster.set(buildScopedDocId(cleanProjectId, record.uid), scopedRecord);
+  syncAdminRosterDocInMemory(record.uid, scopedRecord as unknown as Record<string, unknown>, cleanProjectId);
 }
 
 function makeDeterministicId(prefix: string, seed: string): string {
@@ -225,6 +248,7 @@ async function listCollection<T extends Record<string, unknown>>(
 }
 
 export async function appendAdminAuditLog(params: {
+  projectId?: string;
   action: string;
   actorUid: string;
   actorEmail: string;
@@ -237,10 +261,12 @@ export async function appendAdminAuditLog(params: {
   result?: "success" | "denied" | "failed" | undefined;
   summary: string;
 }): Promise<AdminAuditLogRecord> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const performedAt = new Date().toISOString();
-  const logId = makeDeterministicId("admaudit", `${params.action}:${params.actorUid}`);
+  const logId = makeDeterministicId("admaudit", `${cleanProjectId}:${params.action}:${params.actorUid}`);
   const entry: AdminAuditLogRecord = {
     logId,
+    projectId: cleanProjectId,
     source: "admin_control",
     action: params.action,
     actorUid: params.actorUid,
@@ -262,16 +288,19 @@ export async function appendAdminAuditLog(params: {
 }
 
 export async function createMemberNotification(params: {
+  projectId?: string;
   userId: string;
   kind: MemberNotification["kind"];
   title: string;
   message: string;
   relatedId?: string | undefined;
 }): Promise<MemberNotification> {
+  const cleanProjectId = sanitizeProjectId(params.projectId) ?? DEFAULT_PROJECT_ID;
   const nowIso = new Date().toISOString();
   const notificationId = makeDeterministicId("notif", params.userId);
   const record: MemberNotification = {
     notificationId,
+    projectId: cleanProjectId,
     userId: params.userId,
     kind: params.kind,
     title: params.title.slice(0, 140),
@@ -286,18 +315,47 @@ export async function createMemberNotification(params: {
 
 export async function resolveServerAdminContext(
   user: VerifiedFirebaseUser | null | undefined,
+  projectId: string = DEFAULT_PROJECT_ID,
+  userToken?: string | null,
 ): Promise<AdminCallerContext | null> {
   if (!user || !user.emailVerified) return null;
-  const adminReady = await isFirestoreAdminConfigured();
-  const isOwner = isServerDesignatedOwner(user);
+  const cleanProjectId = sanitizeProjectId(projectId) ?? DEFAULT_PROJECT_ID;
+  const project = await getProjectWebsite(cleanProjectId, userToken);
+  if (cleanProjectId !== DEFAULT_PROJECT_ID && !project) {
+    return null;
+  }
+  const projectName = project?.name || cleanProjectId;
 
-  const [profileDoc, rosterDoc, legacyAdminDoc] = await Promise.all([
+  const adminReady = await isFirestoreAdminConfigured();
+  const isDesignatedOwner = isServerDesignatedOwner(user);
+  const isProjectOwner = isUserProjectOwner(user, project);
+  const scopedUid = buildScopedDocId(cleanProjectId, user.uid);
+
+  const [profileDoc, rosterDocRaw, syncedRosterRaw, legacyAdminDoc, rbacCtx] = await Promise.all([
     readDoc<UserProfileDoc>("users", user.uid, memProfiles),
-    readDoc<AdminRosterRecord>(COLLECTION_ADMIN_ROSTER, user.uid, memRoster),
-    adminReady
+    readDoc<AdminRosterRecord>(COLLECTION_ADMIN_ROSTER, scopedUid, memRoster),
+    getSyncedAdminRosterDoc(user.uid, cleanProjectId, userToken).catch(() => null),
+    adminReady && cleanProjectId === DEFAULT_PROJECT_ID
       ? firestoreGetDoc<{ email?: unknown }>("admins", user.uid).catch(() => null)
       : Promise.resolve(null),
+    resolveServerRbacContext(user, userToken, cleanProjectId).catch(() => null),
   ]);
+
+  const rosterDoc: AdminRosterRecord | null = (() => {
+    const base = rosterDocRaw && matchesProjectScope(rosterDocRaw.projectId, cleanProjectId)
+      ? rosterDocRaw
+      : null;
+    const synced =
+      syncedRosterRaw && matchesProjectScope(syncedRosterRaw.projectId, cleanProjectId)
+        ? (syncedRosterRaw as unknown as AdminRosterRecord)
+        : null;
+    if (base && synced) {
+      const baseTs = Date.parse(base.updatedAt || "") || 0;
+      const syncedTs = Date.parse(synced.updatedAt || "") || 0;
+      return syncedTs >= baseTs ? synced : base;
+    }
+    return synced ?? base;
+  })();
 
   const username = (profileDoc?.fullName || user.email.split("@")[0] || user.uid)
     .trim()
@@ -305,17 +363,17 @@ export async function resolveServerAdminContext(
   const displayName = (profileDoc?.fullName || user.email || user.uid).trim();
   const avatarUrl = profileDoc?.avatarUrl?.trim() || null;
 
-  if (isOwner) {
+  if (isDesignatedOwner || isProjectOwner) {
     const permissions = resolveEffectivePermissions({
       role: "founder",
       isDesignatedOwner: true,
     });
     const nowIso = new Date().toISOString();
     const presenceStatus: AdminPresenceStatus = rosterDoc?.presenceStatus ?? "online";
-    // Ensure Founder roster metadata stays visible in roster listings
     if (!rosterDoc) {
       const bootstrapOwner: AdminRosterRecord = {
         uid: user.uid,
+        projectId: cleanProjectId,
         email: user.email.toLowerCase(),
         username,
         displayName,
@@ -331,7 +389,7 @@ export async function resolveServerAdminContext(
         lastLoginAt: nowIso,
         updatedAt: nowIso,
       };
-      memRoster.set(user.uid, bootstrapOwner);
+      memRoster.set(scopedUid, bootstrapOwner);
     }
     return {
       uid: user.uid,
@@ -339,7 +397,11 @@ export async function resolveServerAdminContext(
       username: rosterDoc?.username || username,
       displayName: rosterDoc?.displayName || displayName,
       avatarUrl: rosterDoc?.avatarUrl || avatarUrl,
-      isDesignatedOwner: true,
+      isDesignatedOwner,
+      isProjectOwner: true,
+      projectId: cleanProjectId,
+      projectName,
+      accessibleProjects: rbacCtx?.accessibleProjects ?? [],
       isAuthorizedAdmin: true,
       role: "founder",
       roleLabel: ADMIN_ROLE_LABELS.founder,
@@ -354,6 +416,62 @@ export async function resolveServerAdminContext(
     };
   }
 
+  // Immediate revocation / suspension enforcement from Central RBAC
+  if (rbacCtx && rbacCtx.assignmentStatus !== "active") {
+    return {
+      uid: user.uid,
+      email: user.email,
+      username: rosterDoc?.username || username,
+      displayName: rosterDoc?.displayName || displayName,
+      avatarUrl: rosterDoc?.avatarUrl || avatarUrl,
+      isDesignatedOwner: false,
+      isProjectOwner: false,
+      projectId: cleanProjectId,
+      projectName,
+      accessibleProjects: rbacCtx.accessibleProjects ?? [],
+      isAuthorizedAdmin: false,
+      role: rosterDoc?.role ?? "head_administrator",
+      roleLabel: ADMIN_ROLE_LABELS[rosterDoc?.role ?? "head_administrator"] ?? "Administrator",
+      status: rbacCtx.assignmentStatus,
+      presenceStatus: "offline",
+      permissions: [],
+      visibleSections: [],
+      appointedAt: rosterDoc?.appointedAt ?? null,
+      lastLoginAt: rosterDoc?.lastLoginAt ?? null,
+    };
+  }
+
+  // If Central RBAC exists and explicitly strips administrator dashboard access, honor immediately
+  const hasExplicitNonDefaultRbac = Boolean(
+    rbacCtx &&
+      (rbacCtx.assignedRoleIds.some((id) => id !== "citizen") ||
+        !rbacCtx.memberDashboardAllowed ||
+        rbacCtx.dashboards.length === 0),
+  );
+  if (hasExplicitNonDefaultRbac && rbacCtx && !rbacCtx.adminDashboardAllowed) {
+    return {
+      uid: user.uid,
+      email: user.email,
+      username: rosterDoc?.username || username,
+      displayName: rosterDoc?.displayName || displayName,
+      avatarUrl: rosterDoc?.avatarUrl || avatarUrl,
+      isDesignatedOwner: false,
+      isProjectOwner: false,
+      projectId: cleanProjectId,
+      projectName,
+      accessibleProjects: rbacCtx.accessibleProjects ?? [],
+      isAuthorizedAdmin: false,
+      role: rosterDoc?.role ?? "head_administrator",
+      roleLabel: ADMIN_ROLE_LABELS[rosterDoc?.role ?? "head_administrator"] ?? "Administrator",
+      status: "revoked",
+      presenceStatus: "offline",
+      permissions: [],
+      visibleSections: [],
+      appointedAt: rosterDoc?.appointedAt ?? null,
+      lastLoginAt: rosterDoc?.lastLoginAt ?? null,
+    };
+  }
+
   if (rosterDoc) {
     if (rosterDoc.status !== "active") {
       return {
@@ -363,6 +481,10 @@ export async function resolveServerAdminContext(
         displayName: rosterDoc.displayName || displayName,
         avatarUrl: rosterDoc.avatarUrl || avatarUrl,
         isDesignatedOwner: false,
+        isProjectOwner: false,
+        projectId: cleanProjectId,
+        projectName,
+        accessibleProjects: rbacCtx?.accessibleProjects ?? [],
         isAuthorizedAdmin: false,
         role: rosterDoc.role,
         roleLabel: ADMIN_ROLE_LABELS[rosterDoc.role] ?? "Administrator",
@@ -390,6 +512,10 @@ export async function resolveServerAdminContext(
       displayName: rosterDoc.displayName || displayName,
       avatarUrl: rosterDoc.avatarUrl || avatarUrl,
       isDesignatedOwner: false,
+      isProjectOwner: false,
+      projectId: cleanProjectId,
+      projectName,
+      accessibleProjects: rbacCtx?.accessibleProjects ?? [],
       isAuthorizedAdmin: true,
       role: effectiveRole,
       roleLabel: ADMIN_ROLE_LABELS[effectiveRole],
@@ -402,7 +528,10 @@ export async function resolveServerAdminContext(
     };
   }
 
-  if (legacyAdminDoc || profileDoc?.role === "administrator") {
+  if (
+    cleanProjectId === DEFAULT_PROJECT_ID &&
+    (legacyAdminDoc || profileDoc?.role === "administrator")
+  ) {
     const permissions = resolveEffectivePermissions({
       role: "head_administrator",
       isDesignatedOwner: false,
@@ -414,6 +543,10 @@ export async function resolveServerAdminContext(
       displayName,
       avatarUrl,
       isDesignatedOwner: false,
+      isProjectOwner: false,
+      projectId: cleanProjectId,
+      projectName,
+      accessibleProjects: rbacCtx?.accessibleProjects ?? [],
       isAuthorizedAdmin: true,
       role: "head_administrator",
       roleLabel: ADMIN_ROLE_LABELS.head_administrator,
@@ -427,7 +560,6 @@ export async function resolveServerAdminContext(
   }
 
   // Fallback & bridge to Central RBAC role assignments (e.g. custom Administrator roles)
-  const rbacCtx = await resolveServerRbacContext(user).catch(() => null);
   if (rbacCtx && rbacCtx.assignmentStatus === "active" && rbacCtx.adminDashboardAllowed) {
     const permissions = rbacCtx.effectiveAdminPermissions;
     if (permissions.length > 0) {
@@ -438,6 +570,10 @@ export async function resolveServerAdminContext(
         displayName,
         avatarUrl,
         isDesignatedOwner: false,
+        isProjectOwner: false,
+        projectId: cleanProjectId,
+        projectName,
+        accessibleProjects: rbacCtx.accessibleProjects ?? [],
         isAuthorizedAdmin: true,
         role: "head_administrator",
         roleLabel: rbacCtx.roleNames.join(", ") || ADMIN_ROLE_LABELS.head_administrator,
@@ -479,17 +615,21 @@ export async function updateAdminPresence(
   caller: AdminCallerContext,
   presenceStatus: AdminPresenceStatus,
 ): Promise<AdminCallerContext> {
-  const existing = await readDoc<AdminRosterRecord>(COLLECTION_ADMIN_ROSTER, caller.uid, memRoster);
+  const cleanProjectId = sanitizeProjectId(caller.projectId) ?? DEFAULT_PROJECT_ID;
+  const scopedUid = buildScopedDocId(cleanProjectId, caller.uid);
+  const existing = await readDoc<AdminRosterRecord>(COLLECTION_ADMIN_ROSTER, scopedUid, memRoster);
   const nowIso = new Date().toISOString();
   const next: AdminRosterRecord = existing
     ? {
         ...existing,
+        projectId: cleanProjectId,
         presenceStatus,
         lastLoginAt: nowIso,
         updatedAt: nowIso,
       }
     : {
         uid: caller.uid,
+        projectId: cleanProjectId,
         email: caller.email,
         username: caller.username,
         displayName: caller.displayName,
@@ -505,7 +645,8 @@ export async function updateAdminPresence(
         lastLoginAt: nowIso,
         updatedAt: nowIso,
       };
-  await writeDoc(COLLECTION_ADMIN_ROSTER, caller.uid, next, memRoster);
+  await writeDoc(COLLECTION_ADMIN_ROSTER, scopedUid, next, memRoster);
+  syncAdminRosterDocInMemory(caller.uid, next as unknown as Record<string, unknown>, cleanProjectId);
   return { ...caller, presenceStatus, lastLoginAt: nowIso };
 }
 
@@ -1065,6 +1206,7 @@ export async function updateMemberGovernance(params: {
 
   await writeDoc(COLLECTION_MEMBER_GOVERNANCE, cleanUid, next, memGovernance);
   if (params.citizenStatus && params.citizenStatus !== existing.citizenStatus) {
+    const statusLabel = params.citizenStatus.replace(/_/g, " ").toUpperCase();
     await createMemberNotification({
       userId: cleanUid,
       kind: "citizen",
@@ -1072,6 +1214,33 @@ export async function updateMemberGovernance(params: {
       message: `An administrator updated your Free City citizen status to "${params.citizenStatus}".`,
       relatedId: cleanUid,
     });
+    if (profile.email) {
+      try {
+        const { credentials } = await resolveEmailCredentialsAndStatus();
+        const subject = `Free City Citizen Standing Updated — ${statusLabel}`;
+        const text = [
+          `Hello ${profile.fullName || "Citizen"},`,
+          "",
+          `An administrator updated your Free City citizen standing to: ${statusLabel}.`,
+          ...(next.factionOrDepartment
+            ? [`Faction / Department: ${next.factionOrDepartment}`]
+            : []),
+          ...(next.inGameId ? [`In-Game ID: ${next.inGameId}`] : []),
+          "",
+          "Visit your Free City Member Dashboard for full details.",
+        ].join("\n");
+        const html = `<div style="font-family:Arial,sans-serif;padding:24px;background:#07080f;color:#f4f5ff;"><div style="max-width:560px;margin:0 auto;background:#101322;border:1px solid #2b3252;border-radius:14px;padding:24px;"><p style="margin:0 0 8px;font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#38bdf8;font-weight:700;">Free City Administration</p><h2 style="margin:0 0 12px;color:#ffffff;">Citizen Standing: ${escapeHtml(statusLabel)}</h2><p style="color:#cbd5e1;line-height:1.6;">An administrator updated your Free City citizen standing to <strong>${escapeHtml(statusLabel)}</strong>.</p>${next.factionOrDepartment ? `<p style="color:#cbd5e1;">Faction / Department: <strong>${escapeHtml(next.factionOrDepartment)}</strong></p>` : ""}</div></div>`;
+        await sendOfficialEmail({
+          to: profile.email,
+          subject,
+          html,
+          text,
+          credentials,
+        });
+      } catch (emailErr) {
+        console.warn("Citizen status notification email skipped:", emailErr);
+      }
+    }
   }
   await appendAdminAuditLog({
     action: "member_governance_updated",
@@ -1154,16 +1323,43 @@ export async function updateMemberRestrictionOrSuspension(params: {
   };
 
   await writeDoc(COLLECTION_MEMBER_GOVERNANCE, cleanUid, next, memGovernance);
+  const notificationTitle =
+    params.accountStatus === "active"
+      ? "Free City Account Reinstated"
+      : `Account Status Changed: ${params.accountStatus.toUpperCase()}`;
   await createMemberNotification({
     userId: cleanUid,
     kind: "disciplinary",
-    title:
-      params.accountStatus === "active"
-        ? "Free City Account Reinstated"
-        : `Account Status Changed: ${params.accountStatus.toUpperCase()}`,
+    title: notificationTitle,
     message: params.reason.trim(),
     relatedId: cleanUid,
   });
+  if (profile.email) {
+    try {
+      const { credentials } = await resolveEmailCredentialsAndStatus();
+      const statusLabel = params.accountStatus.toUpperCase();
+      const text = [
+        `Hello ${profile.fullName || "Member"},`,
+        "",
+        notificationTitle,
+        `Account Status: ${statusLabel}`,
+        `Reason: ${params.reason.trim()}`,
+        ...(next.suspendedUntil ? [`Suspended Until: ${next.suspendedUntil}`] : []),
+        "",
+        "If you believe this decision needs review, you may contact Free City Administration or submit an appeal in the portal.",
+      ].join("\n");
+      const html = `<div style="font-family:Arial,sans-serif;padding:24px;background:#07080f;color:#f4f5ff;"><div style="max-width:560px;margin:0 auto;background:#101322;border:1px solid #2b3252;border-radius:14px;padding:24px;"><p style="margin:0 0 8px;font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#f59e0b;font-weight:700;">Free City Account Notice</p><h2 style="margin:0 0 12px;color:#ffffff;">${escapeHtml(notificationTitle)}</h2><p style="color:#cbd5e1;line-height:1.6;"><strong>Status:</strong> ${escapeHtml(statusLabel)}</p><p style="color:#cbd5e1;line-height:1.6;"><strong>Reason:</strong> ${escapeHtml(params.reason.trim())}</p>${next.suspendedUntil ? `<p style="color:#fbbf24;"><strong>Suspended Until:</strong> ${escapeHtml(next.suspendedUntil)}</p>` : ""}</div></div>`;
+      await sendOfficialEmail({
+        to: profile.email,
+        subject: `Free City Notice — ${notificationTitle}`,
+        html,
+        text,
+        credentials,
+      });
+    } catch (emailErr) {
+      console.warn("Account status notification email skipped:", emailErr);
+    }
+  }
   await appendAdminAuditLog({
     action:
       params.accountStatus === "active"
@@ -1289,6 +1485,29 @@ export async function reviewCitizenApplication(params: {
       message: `Your character application for "${existing.characterName}" was marked ${params.decision}.`,
       relatedId: cleanId,
     });
+    const targetProfile = await readDoc<UserProfileDoc>(
+      "users",
+      existing.userId,
+      memProfiles,
+    ).catch(() => null);
+    if (targetProfile?.email) {
+      try {
+        const { credentials } = await resolveEmailCredentialsAndStatus();
+        const decisionUpper = params.decision.toUpperCase();
+        const subject = `Free City Character Application ${decisionUpper} — ${existing.characterName}`;
+        const text = `Hello ${targetProfile.fullName || "Citizen"},\n\nYour Free City character application for "${existing.characterName}" was marked ${decisionUpper}.\n`;
+        const html = `<div style="font-family:Arial,sans-serif;padding:24px;background:#07080f;color:#f4f5ff;"><div style="max-width:560px;margin:0 auto;background:#101322;border:1px solid #2b3252;border-radius:14px;padding:24px;"><p style="margin:0 0 8px;font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#38bdf8;font-weight:700;">Free City Character Review</p><h2 style="margin:0 0 12px;color:#ffffff;">Application ${escapeHtml(decisionUpper)}</h2><p style="color:#cbd5e1;line-height:1.6;">Your character application for <strong>${escapeHtml(existing.characterName)}</strong> was marked <strong>${escapeHtml(decisionUpper)}</strong>.</p></div></div>`;
+        await sendOfficialEmail({
+          to: targetProfile.email,
+          subject,
+          html,
+          text,
+          credentials,
+        });
+      } catch (emailErr) {
+        console.warn("Application decision email skipped:", emailErr);
+      }
+    }
   }
 
   await appendAdminAuditLog({

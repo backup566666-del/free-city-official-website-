@@ -35,6 +35,7 @@ import { profileInitials, useMemberProfile } from "@/hooks/use-member-profile";
 import { fetchAdminMe } from "@/lib/admin-client";
 import { resolveMemberIdentity } from "@/lib/badges";
 import { fetchResolvedMemberIdentity } from "@/lib/badges-client";
+import { fetchDiscordConnectionFromApi } from "@/lib/discord-client";
 import {
   fetchDiscordConnection,
   fetchMemberPlayerIdentity,
@@ -110,13 +111,23 @@ function ProfilePage() {
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", user.uid],
     enabled: isVerified,
-    queryFn: () => fetchDiscordConnection(user.uid).catch(() => null),
+    queryFn: async () => {
+      const dbConn = await fetchDiscordConnection(user.uid).catch(() => null);
+      if (dbConn?.discordUserId) return dbConn;
+      const apiRes = await fetchDiscordConnectionFromApi(user);
+      return apiRes?.connection ?? dbConn;
+    },
   });
 
   const playerIdentityQuery = useQuery({
     queryKey: ["player-identity", user.uid],
     enabled: isVerified,
-    queryFn: () => fetchMemberPlayerIdentity(user.uid).catch(() => null),
+    queryFn: async () => {
+      const dbIdentity = await fetchMemberPlayerIdentity(user.uid).catch(() => null);
+      if (dbIdentity?.freeCityPlayerId) return dbIdentity;
+      const apiRes = await fetchDiscordConnectionFromApi(user);
+      return apiRes?.identity ?? dbIdentity;
+    },
   });
 
   const profile = profileQuery.data ?? null;

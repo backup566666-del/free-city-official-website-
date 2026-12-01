@@ -4,6 +4,7 @@
 // 3. Discord Bot DM embed dispatcher for payment receipts & 24h delivery confirmations
 // Never import this file from client components.
 
+import * as firebaseAdmin from "./firebase-admin.server";
 import { sendFreeCityDiscordDm, type DiscordDmEmbed } from "./freecity-bot.server";
 import {
   DELIVERY_SLA_NOTICE,
@@ -244,18 +245,100 @@ export function buildReceiptEmailContent(receipt: PaymentReceiptRecord): {
   return { subject, html, text };
 }
 
+export async function resolveStoredEmailCredentials(
+  overrides?: OfficialEmailCredentials,
+): Promise<OfficialEmailCredentials> {
+  let storedConfig: { gmailFromEmail?: string | null } | null = null;
+  let storedSecrets: OfficialEmailCredentials | null = null;
+
+  try {
+    if (
+      typeof firebaseAdmin.isFirestoreAdminConfigured === "function" &&
+      (await firebaseAdmin.isFirestoreAdminConfigured()) &&
+      typeof firebaseAdmin.firestoreGetDoc === "function"
+    ) {
+      const [dbCfg, dbSec] = await Promise.all([
+        firebaseAdmin
+          .firestoreGetDoc<{ gmailFromEmail?: string | null }>("emailConfig", "settings")
+          .catch(() => null),
+        firebaseAdmin
+          .firestoreGetDoc<OfficialEmailCredentials>("emailSecrets", "credentials")
+          .catch(() => null),
+      ]);
+      storedConfig = dbCfg;
+      storedSecrets = dbSec;
+    }
+  } catch {
+    // Fall back cleanly to environment variables.
+  }
+
+  return {
+    gmailClientId: (
+      overrides?.gmailClientId ??
+      storedSecrets?.gmailClientId ??
+      process.env["GMAIL_CLIENT_ID"] ??
+      ""
+    ).trim(),
+    gmailClientSecret: (
+      overrides?.gmailClientSecret ??
+      storedSecrets?.gmailClientSecret ??
+      process.env["GMAIL_CLIENT_SECRET"] ??
+      ""
+    ).trim(),
+    gmailRefreshToken: (
+      overrides?.gmailRefreshToken ??
+      storedSecrets?.gmailRefreshToken ??
+      process.env["GMAIL_REFRESH_TOKEN"] ??
+      ""
+    ).trim(),
+    gmailFromEmail: (
+      overrides?.gmailFromEmail ??
+      storedSecrets?.gmailFromEmail ??
+      storedConfig?.gmailFromEmail ??
+      process.env["EMAIL_FROM"] ??
+      process.env["GMAIL_FROM_EMAIL"] ??
+      ""
+    ).trim(),
+    resendApiKey: (
+      overrides?.resendApiKey ??
+      storedSecrets?.resendApiKey ??
+      process.env["RESEND_API_KEY"] ??
+      ""
+    ).trim(),
+    webhookUrl: (
+      overrides?.webhookUrl ??
+      storedSecrets?.webhookUrl ??
+      process.env["EMAIL_WEBHOOK_URL"] ??
+      ""
+    ).trim(),
+    webhookSecret: (
+      overrides?.webhookSecret ??
+      storedSecrets?.webhookSecret ??
+      process.env["EMAIL_WEBHOOK_SECRET"] ??
+      ""
+    ).trim(),
+  };
+}
+
 export async function sendReceiptEmail(
   receipt: PaymentReceiptRecord,
   fetchImpl: typeof fetch = fetch,
+  credentials?: OfficialEmailCredentials,
 ): Promise<{ ok: boolean; status: EmailDeliveryStatus; error?: string }> {
   if (!receipt.memberEmail) {
     return { ok: false, status: "failed", error: "Member email address is missing." };
   }
 
   const { subject, html, text } = buildReceiptEmailContent(receipt);
+  const creds = credentials ?? {};
   const fromAddress =
-    (process.env["EMAIL_FROM"] ?? "").trim() || "Free City Receipts <receipts@freecity.org>";
-  const resendApiKey = (process.env["RESEND_API_KEY"] ?? "").trim();
+    (
+      creds.gmailFromEmail ??
+      process.env["EMAIL_FROM"] ??
+      process.env["GMAIL_FROM_EMAIL"] ??
+      ""
+    ).trim() || "Free City Receipts <receipts@freecity.org>";
+  const resendApiKey = (creds.resendApiKey ?? process.env["RESEND_API_KEY"] ?? "").trim();
 
   if (resendApiKey) {
     try {
@@ -293,10 +376,14 @@ export async function sendReceiptEmail(
     }
   }
 
-  const webhookUrl = (process.env["EMAIL_WEBHOOK_URL"] ?? "").trim();
+  const webhookUrl = (creds.webhookUrl ?? process.env["EMAIL_WEBHOOK_URL"] ?? "").trim();
   if (webhookUrl) {
     try {
-      const webhookSecret = (process.env["EMAIL_WEBHOOK_SECRET"] ?? "").trim();
+      const webhookSecret = (
+        creds.webhookSecret ??
+        process.env["EMAIL_WEBHOOK_SECRET"] ??
+        ""
+      ).trim();
       const res = await fetchImpl(webhookUrl, {
         method: "POST",
         headers: {
@@ -328,6 +415,40 @@ export async function sendReceiptEmail(
         error: err instanceof Error ? err.message : "Email webhook request failed.",
       };
     }
+  }
+
+  const gmailClientId = (creds.gmailClientId ?? process.env["GMAIL_CLIENT_ID"] ?? "").trim();
+  const gmailClientSecret = (
+    creds.gmailClientSecret ??
+    process.env["GMAIL_CLIENT_SECRET"] ??
+    ""
+  ).trim();
+  const gmailRefreshToken = (
+    creds.gmailRefreshToken ??
+    process.env["GMAIL_REFRESH_TOKEN"] ??
+    ""
+  ).trim();
+
+  if (gmailClientId && gmailClientSecret && gmailRefreshToken) {
+    const gmailRes = await sendOfficialEmail({
+      to: receipt.memberEmail,
+      subject,
+      html,
+      text,
+      credentials: {
+        ...creds,
+        gmailClientId,
+        gmailClientSecret,
+        gmailRefreshToken,
+        gmailFromEmail: fromAddress,
+      },
+      fetchImpl,
+    });
+    return {
+      ok: gmailRes.ok,
+      status: gmailRes.status,
+      ...(gmailRes.error ? { error: gmailRes.error } : {}),
+    };
   }
 
   return {
@@ -750,6 +871,69 @@ export async function sendOfficialEmail(params: {
     transport: "unconfigured",
     error: "Official email delivery service is not active yet.",
   };
+}
+
+export async function sendRegistrationConfirmationEmail(params: {
+  to: string;
+  fullName?: string;
+  freeCityPlayerId: string;
+  emailVerified: boolean;
+  credentials?: OfficialEmailCredentials;
+  fetchImpl?: typeof fetch;
+}): Promise<{
+  ok: boolean;
+  status: EmailDeliveryStatus;
+  transport: "gmail_api" | "resend" | "webhook" | "unconfigured";
+  error?: string;
+}> {
+  const credentials = params.credentials ?? (await resolveStoredEmailCredentials());
+  const displayName = params.fullName?.trim() || "Citizen";
+  const subject = "Welcome to Free City Organization — Account Registration Confirmed";
+  const verificationLine = params.emailVerified
+    ? "Your email address is verified and your member dashboard is active."
+    : "Please click the Firebase email verification link sent to your inbox to unlock full member actions, top-ups, and Discord linking.";
+
+  const text = [
+    `Welcome to Free City Organization, ${displayName}!`,
+    "",
+    "Your Free City portal account has been registered.",
+    `Provisional Free City Player ID: ${params.freeCityPlayerId}`,
+    verificationLine,
+    "",
+    "Next step: Link your Discord account from your Member Dashboard to lock in your permanent FC-{DiscordID} Player ID and sync your community rank.",
+  ].join("\n");
+
+  const html = `<!doctype html>
+<html>
+  <body style="margin:0;padding:24px;background:#07080f;color:#f4f5ff;font-family:Arial,Helvetica,sans-serif;">
+    <div style="max-width:600px;margin:0 auto;background:#101322;border:1px solid #2b3252;border-radius:16px;padding:24px;">
+      <p style="margin:0 0 6px;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#38bdf8;font-weight:700;">Free City Organization</p>
+      <h1 style="margin:0 0 12px;font-size:22px;color:#ffffff;">Welcome, ${escapeHtml(displayName)}</h1>
+      <p style="margin:0 0 16px;font-size:14px;color:#cbd5e1;line-height:1.6;">
+        Your Free City portal account registration is confirmed.
+      </p>
+      <div style="padding:14px 16px;border-radius:12px;background:#172038;border:1px solid #38bdf855;margin-bottom:16px;">
+        <p style="margin:0 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:0.14em;color:#94a3b8;">Free City Player ID</p>
+        <p style="margin:0;font-size:16px;font-weight:700;color:#38bdf8;font-family:monospace;">${escapeHtml(params.freeCityPlayerId)}</p>
+      </div>
+      <p style="margin:0 0 12px;font-size:13px;color:#cbd5e1;line-height:1.5;">
+        ${escapeHtml(verificationLine)}
+      </p>
+      <p style="margin:0;font-size:13px;color:#94a3b8;line-height:1.5;">
+        Link your Discord account inside your Member Dashboard to upgrade your provisional ID to a permanent FC-{DiscordID} Player ID.
+      </p>
+    </div>
+  </body>
+</html>`;
+
+  return sendOfficialEmail({
+    to: params.to,
+    subject,
+    html,
+    text,
+    credentials,
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+  });
 }
 
 export async function sendDisciplinaryDiscordDm(params: {
